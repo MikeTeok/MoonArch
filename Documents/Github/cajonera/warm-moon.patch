@@ -1,0 +1,405 @@
+diff --git a/crates/cajonera-core/src/config/schema.rs b/crates/cajonera-core/src/config/schema.rs
+index 5d071f8..eed4064 100644
+--- a/crates/cajonera-core/src/config/schema.rs
++++ b/crates/cajonera-core/src/config/schema.rs
+@@ -171,7 +171,7 @@ setting_enum! {
+ 
+ setting_enum! {
+     /// Color scheme.
+-    Theme { Dark => "dark", DarkGray => "dark_gray", DarkLegacy => "dark_legacy", Light => "light", LightRose => "light_rose", System => "system" } default Dark
++    Theme { Dark => "dark", DarkGray => "dark_gray", DarkLegacy => "dark_legacy", Light => "light", LightRose => "light_rose", WarmMoon => "warm_moon", System => "system" } default Dark
+ }
+ 
+ setting_enum! {
+diff --git a/crates/cajonera/src/i18n.rs b/crates/cajonera/src/i18n.rs
+index de4c4db..6fff2c8 100644
+--- a/crates/cajonera/src/i18n.rs
++++ b/crates/cajonera/src/i18n.rs
+@@ -313,7 +313,7 @@ mod tests {
+         let en_keys: BTreeSet<&String> = en.keys().collect();
+         assert_eq!(
+             en.len(),
+-            904,
++            905,
+             "the catalogs include KDE Connect, throw, folder size, drag count, group-by-kind, search category, clean, duplicates, bookmark, custom sidebar, sidebar customization, tags, recents, conflict option, multi-pane layout, command bar, photos and columns views, color theme, window opacity, drawer, updates, undo history and journal recovery keys"
+         );
+         for key in en.keys() {
+diff --git a/crates/cajonera/src/main.rs b/crates/cajonera/src/main.rs
+index 741bd21..5e6050a 100644
+--- a/crates/cajonera/src/main.rs
++++ b/crates/cajonera/src/main.rs
+@@ -29,6 +29,7 @@ mod theme;
+ mod theme_icons;
+ mod throw;
+ mod views;
++mod warm_moon;
+ 
+ fn main() {
+     #[cfg(any(target_os = "linux", windows))]
+diff --git a/crates/cajonera/src/poll.rs b/crates/cajonera/src/poll.rs
+index 2413643..5660bd2 100644
+--- a/crates/cajonera/src/poll.rs
++++ b/crates/cajonera/src/poll.rs
+@@ -34,7 +34,21 @@ const DRAIN_MAX: usize = 256;
+ pub fn poll(state: &mut AppState, _now: f64, tx: &mut Tx) -> bool {
+     // Deferred startup runs from App::on_ready (see main.rs), after the first
+     // frame: AppSpec has no on_ready field, so the app builder installs it.
++    let warm_moon_changed = crate::warm_moon::refresh();
+     let mut changed = crate::startup::poll(state);
++    if warm_moon_changed {
++        apply_theme(state);
++        if state.appearance() == crate::theme::Appearance::WarmMoon {
++            let appearance = state.appearance();
++            for files in state.files.values_mut() {
++                files.set_appearance(appearance);
++            }
++            changed = true;
++        }
++    }
++    if state.appearance() == crate::theme::Appearance::WarmMoon {
++        tx.wake_after(Duration::from_millis(800));
++    }
+     changed |= crate::views::shell::network_connect::poll(state, tx);
+     // The clipboard worker wakes us when another application replaces our offer.
+     if state
+@@ -338,6 +352,7 @@ pub(crate) fn apply_theme(state: &mut AppState) {
+         .as_ref()
+         .map(|file| file.config().appearance.theme.into())
+         .unwrap_or_default();
++    crate::warm_moon::refresh();
+     crate::theme::set_custom(state.active_theme_custom());
+ }
+ 
+diff --git a/crates/cajonera/src/scenes.rs b/crates/cajonera/src/scenes.rs
+index 864a352..0364a46 100644
+--- a/crates/cajonera/src/scenes.rs
++++ b/crates/cajonera/src/scenes.rs
+@@ -97,6 +97,7 @@ fn reset(state: &mut AppState, root: &Path, appearance: Appearance) {
+         Appearance::LightRose => ThemeMode::LightRose,
+         Appearance::DarkGray => ThemeMode::DarkGray,
+         Appearance::DarkLegacy => ThemeMode::DarkLegacy,
++        Appearance::WarmMoon => ThemeMode::WarmMoon,
+         Appearance::Dark => ThemeMode::Dark,
+     };
+     state.startup = Startup::Ready;
+diff --git a/crates/cajonera/src/theme.rs b/crates/cajonera/src/theme.rs
+index 6b31e96..819aedf 100644
+--- a/crates/cajonera/src/theme.rs
++++ b/crates/cajonera/src/theme.rs
+@@ -590,7 +590,7 @@ pub const SCRIM_STRONG: f32 = 0.55;
+ // Theme selection
+ // ---------------------------------------------------------------------------
+ 
+-/// The user's theme setting: Dark (default), Light, Light Rose, Dark Gray, Dark Legacy or follow the system.
++/// The user's theme setting: Dark (default), Light, Light Rose, Dark Gray, Dark Legacy, Warm Moon or follow the system.
+ #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+ pub enum ThemeMode {
+     /// "Cajonera Dark".
+@@ -604,6 +604,8 @@ pub enum ThemeMode {
+     Light,
+     /// White surfaces with a raspberry accent.
+     LightRose,
++    /// Follow the palette saved in Warm Moon (Crabshell) Settings.
++    WarmMoon,
+     /// Follow the OS appearance.
+     System,
+ }
+@@ -621,22 +623,28 @@ pub enum Appearance {
+     Light,
+     /// White surfaces with a raspberry accent.
+     LightRose,
++    /// Live palette read from Warm Moon Settings.
++    WarmMoon,
+ }
+ 
+ impl Appearance {
+     /// Whether this appearance is a dark theme.
+     pub const fn is_dark(self) -> bool {
+-        matches!(self, Self::Dark | Self::DarkGray | Self::DarkLegacy)
++        matches!(
++            self,
++            Self::Dark | Self::DarkGray | Self::DarkLegacy | Self::WarmMoon
++        )
+     }
+ 
+     /// The unmodified base palette for this appearance.
+-    pub const fn base_palette(self) -> &'static Palette {
++    pub fn base_palette(self) -> Palette {
+         match self {
+-            Self::Dark => &DARK,
+-            Self::DarkGray => &DARK_GRAY,
+-            Self::DarkLegacy => &DARK_LEGACY,
+-            Self::Light => &LIGHT,
+-            Self::LightRose => &LIGHT_ROSE,
++            Self::Dark => DARK,
++            Self::DarkGray => DARK_GRAY,
++            Self::DarkLegacy => DARK_LEGACY,
++            Self::Light => LIGHT,
++            Self::LightRose => LIGHT_ROSE,
++            Self::WarmMoon => crate::warm_moon::current_palette(),
+         }
+     }
+ 
+@@ -655,6 +663,7 @@ impl From<cajonera_core::config::Theme> for ThemeMode {
+             Theme::DarkLegacy => Self::DarkLegacy,
+             Theme::Light => Self::Light,
+             Theme::LightRose => Self::LightRose,
++            Theme::WarmMoon => Self::WarmMoon,
+             Theme::System => Self::System,
+         }
+     }
+@@ -669,6 +678,7 @@ impl ThemeMode {
+             Self::DarkLegacy => Appearance::DarkLegacy,
+             Self::Light => Appearance::Light,
+             Self::LightRose => Appearance::LightRose,
++            Self::WarmMoon => Appearance::WarmMoon,
+             Self::System if system_dark => Appearance::Dark,
+             Self::System => Appearance::Light,
+         }
+@@ -809,6 +819,10 @@ mod tests {
+             ("dark_legacy", DARK_LEGACY),
+             ("light", LIGHT),
+             ("light_rose", LIGHT_ROSE),
++            (
++                "warm_moon",
++                crate::warm_moon::WarmMoonColors::default().to_palette(),
++            ),
+         ] {
+             for (token, color) in [
+                 ("text.primary", palette.text_primary),
+diff --git a/crates/cajonera/src/throw.rs b/crates/cajonera/src/throw.rs
+index 3b34371..9b15b9c 100644
+--- a/crates/cajonera/src/throw.rs
++++ b/crates/cajonera/src/throw.rs
+@@ -1292,7 +1292,10 @@ fn view(game: &ThrowGame, cx: &mut Cx<ThrowGame>) -> El {
+     let height = height.max(1.0);
+     game.viewport.set((width, height));
+     let paper = match game.appearance {
+-        Appearance::Dark | Appearance::DarkGray | Appearance::DarkLegacy => p.text_primary,
++        Appearance::Dark
++        | Appearance::DarkGray
++        | Appearance::DarkLegacy
++        | Appearance::WarmMoon => p.text_primary,
+         Appearance::Light | Appearance::LightRose => p.surface_overlay,
+     };
+     let ball_d = ball_diameter(width, height);
+diff --git a/crates/cajonera/src/views/shell/preferences.rs b/crates/cajonera/src/views/shell/preferences.rs
+index 112107a..bd65f1e 100644
+--- a/crates/cajonera/src/views/shell/preferences.rs
++++ b/crates/cajonera/src/views/shell/preferences.rs
+@@ -248,8 +248,12 @@ fn pick_theme_choice(s: &mut AppState, index: usize) {
+             2 => Theme::Light,
+             4 => Theme::DarkLegacy,
+             5 => Theme::LightRose,
++            6 => Theme::WarmMoon,
+             _ => Theme::DarkGray,
+         };
++        if d.appearance.theme == Theme::WarmMoon {
++            crate::warm_moon::refresh();
++        }
+         s.accent_hex_edit =
+             rune::TextEdit::new(d.appearance.active_accent().unwrap_or_default().to_owned());
+     }
+@@ -263,6 +267,7 @@ fn theme_index(theme: Theme) -> usize {
+         Theme::DarkGray => 3,
+         Theme::DarkLegacy => 4,
+         Theme::LightRose => 5,
++        Theme::WarmMoon => 6,
+     }
+ }
+ 
+@@ -867,6 +872,7 @@ pub(super) fn view(s: &AppState, a: theme::Appearance) -> El {
+                             &t("settings.theme.dark_gray"),
+                             &t("settings.theme.dark_legacy"),
+                             &t("settings.theme.light_rose"),
++                            &t("settings.theme.warm_moon"),
+                         ],
+                         theme_index(c.appearance.theme),
+                         pick_theme_choice,
+@@ -890,6 +896,7 @@ pub(super) fn view(s: &AppState, a: theme::Appearance) -> El {
+                             &t("settings.theme.dark_gray"),
+                             &t("settings.theme.dark_legacy"),
+                             &t("settings.theme.light_rose"),
++                            &t("settings.theme.warm_moon"),
+                         ],
+                         theme_index(c.appearance.theme),
+                         pick_theme_choice,
+@@ -908,6 +915,7 @@ pub(super) fn view(s: &AppState, a: theme::Appearance) -> El {
+                         match a {
+                             theme::Appearance::LightRose => "#D70082",
+                             theme::Appearance::Light => "#5542BA",
++                            theme::Appearance::WarmMoon => "#C4A7E7",
+                             _ => "#B9A5FF",
+                         },
+                         false,
+diff --git a/crates/cajonera/src/views/shell/sidebar_properties.rs b/crates/cajonera/src/views/shell/sidebar_properties.rs
+index 2acfdf3..7ccc8fe 100644
+--- a/crates/cajonera/src/views/shell/sidebar_properties.rs
++++ b/crates/cajonera/src/views/shell/sidebar_properties.rs
+@@ -167,7 +167,10 @@ fn build_layout(
+     let look = settings_look(appearance);
+     let dark_tint = matches!(
+         appearance,
+-        theme::Appearance::Dark | theme::Appearance::DarkGray | theme::Appearance::DarkLegacy
++        theme::Appearance::Dark
++            | theme::Appearance::DarkGray
++            | theme::Appearance::DarkLegacy
++            | theme::Appearance::WarmMoon
+     );
+ 
+     let mut form = rune_settings::Form::new(look, dialog.choice, |st: &mut AppState| {
+diff --git a/docs/design.md b/docs/design.md
+index 55f0bd8..1028d52 100644
+--- a/docs/design.md
++++ b/docs/design.md
+@@ -16,7 +16,7 @@ Units are **logical pixels at 96 DPI, scale factor 1x**, unless stated otherwise
+ - Only tabs with repeated names show a second line. Use the shortest distinguishing parent suffix and number identical paths.
+ - In the standard grid, the folder and file headers toggle their groups. Folded groups retain their counts. Properties offers independent color and badge choices for folders.
+ - The location bar keeps the clickable path and free space on one surface. Click the free space or press Ctrl+L to edit. Hovering keeps keyboard focus unchanged.
+-- Light uses the white surface palette shared with Light Rose, paired with the purple (`#5542BA`) accent by default or the user's custom accent. Light Rose preserves the raspberry (`#D70082`) accent preset. Light Rose and Dark Legacy each store an independent accent override. Dark Legacy shares the Dark base colors.
++- Light uses the white surface palette shared with Light Rose, paired with the purple (`#5542BA`) accent by default or the user's custom accent. Light Rose preserves the raspberry (`#D70082`) accent preset. Light Rose and Dark Legacy each store an independent accent override. Dark Legacy shares the Dark base colors. Warm Moon maps the live eleven-colour palette from Warm Moon (Crabshell) Settings onto the semantic tokens and refreshes when that palette changes.
+ 
+ These values supersede the corresponding v1 examples below.
+ 
+@@ -1345,7 +1345,7 @@ Minimum 24x24 logical px, 28x28 preferred for icon buttons, 4px minimum gap betw
+ 
+ ## 10.3 Dark / light and accent
+ 
+-- Dark is the first-run theme. The setting offers System, Dark, Light, Dark Gray, Dark Legacy and Light Rose. System follows the freedesktop color-scheme preference and flips live without restart.
++- Dark is the first-run theme. The setting offers System, Dark, Light, Dark Gray, Dark Legacy, Light Rose and Warm Moon. System follows the freedesktop color-scheme preference and flips live without restart. Warm Moon follows Warm Moon (Crabshell) Settings palette edits live.
+ - Cajonera keeps its own purple accent in v1 (identity). Following the KDE accent color is P2 and must never break contrast.
+ - A custom accent also rebuilds `color.surface.hover` and `color.surface.active`: `color.surface` mixed with the accent, 12% and 18% in the dark themes, 5% and 10% in light. Without a custom accent the values of §4.2 and §4.3 apply.
+ - Theme switches re-resolve themed icons and thumbnails; no restart.
+diff --git a/docs/features.md b/docs/features.md
+index 022fa05..8268e40 100644
+--- a/docs/features.md
++++ b/docs/features.md
+@@ -729,7 +729,7 @@ Config path: `~/.config/cajonera/config.toml` (Linux) / `%APPDATA%\cajonera\conf
+ |---|---|---|---|
+ | `general.language` | `en` \| `es` \| `fr` \| `de` \| `it` \| `pt-BR` \| `zh-CN` \| `zh-TW` \| `ja` \| `ko` | `en` | UI language (docs/i18n.md). |
+ | `general.session_restore` | `last` \| `home` | `last` | Session restore mode. |
+-| `appearance.theme` | `dark` \| `light` \| `system` | `light` | Color scheme. |
++| `appearance.theme` | `dark` \| `dark_gray` \| `dark_legacy` \| `light` \| `light_rose` \| `warm_moon` \| `system` | `dark` | Color scheme. `warm_moon` follows the live palette saved by Warm Moon (Crabshell) Settings. |
+ | `appearance.opacity` | integer 40–100 | 100 | Window background opacity setting, eased so that small steps stay subtle (see design §10.4). Below 100 the desktop shows through the backgrounds; text, icons, thumbnails, menus and dialogs stay solid. A slider in Settings → Appearance previews it at once. Out-of-range numbers are clamped; other types fall back to 100. |
+ | `appearance.icon_size` | integer 16–256 | 48 | Icons view size. |
+ | `appearance.show_hidden` | bool | false | Default hidden-file visibility. |
+diff --git a/locales/de.json b/locales/de.json
+index 9d7fc97..1339ebb 100644
+--- a/locales/de.json
++++ b/locales/de.json
+@@ -848,6 +848,7 @@
+   "date.month_short.11": "Nov",
+   "date.month_short.12": "Dez",
+   "settings.theme.light_rose": "Angepasst · Helles Rosé",
++  "settings.theme.warm_moon": "Warm Moon",
+   "settings.theme.dark_legacy": "Dunkel (klassisch)",
+   "settings.theme.dark_gray": "Dunkelgrau",
+   "settings.colors.accent": "Akzentfarbe",
+diff --git a/locales/en.json b/locales/en.json
+index 369ad04..fe76c64 100644
+--- a/locales/en.json
++++ b/locales/en.json
+@@ -848,6 +848,7 @@
+   "date.month_short.11": "Nov",
+   "date.month_short.12": "Dec",
+   "settings.theme.light_rose": "Custom · Light Rose",
++  "settings.theme.warm_moon": "Warm Moon",
+   "settings.theme.dark_legacy": "Dark Legacy",
+   "settings.theme.dark_gray": "Dark gray",
+   "settings.colors.accent": "Accent color",
+diff --git a/locales/es.json b/locales/es.json
+index f9f5dcf..0072d97 100644
+--- a/locales/es.json
++++ b/locales/es.json
+@@ -848,6 +848,7 @@
+   "date.month_short.11": "Nov",
+   "date.month_short.12": "Dic",
+   "settings.theme.light_rose": "Personalizado · Claro rosa",
++  "settings.theme.warm_moon": "Warm Moon",
+   "settings.theme.dark_legacy": "Dark Legacy",
+   "settings.theme.dark_gray": "Gris oscuro",
+   "settings.colors.accent": "Color de acento",
+diff --git a/locales/fr.json b/locales/fr.json
+index d4b64a0..e9a6690 100644
+--- a/locales/fr.json
++++ b/locales/fr.json
+@@ -848,6 +848,7 @@
+   "date.month_short.11": "nov.",
+   "date.month_short.12": "déc.",
+   "settings.theme.light_rose": "Personnalisé · Rose clair",
++  "settings.theme.warm_moon": "Warm Moon",
+   "settings.theme.dark_legacy": "Sombre d’origine",
+   "settings.theme.dark_gray": "Gris foncé",
+   "settings.colors.accent": "Couleur d’accentuation",
+diff --git a/locales/it.json b/locales/it.json
+index 72457d7..e379fb9 100644
+--- a/locales/it.json
++++ b/locales/it.json
+@@ -848,6 +848,7 @@
+   "date.month_short.11": "nov",
+   "date.month_short.12": "dic",
+   "settings.theme.light_rose": "Personalizzato · Rosa chiaro",
++  "settings.theme.warm_moon": "Warm Moon",
+   "settings.theme.dark_legacy": "Scuro classico",
+   "settings.theme.dark_gray": "Grigio scuro",
+   "settings.colors.accent": "Colore di evidenziazione",
+diff --git a/locales/ja.json b/locales/ja.json
+index d4807af..ddbc39f 100644
+--- a/locales/ja.json
++++ b/locales/ja.json
+@@ -848,6 +848,7 @@
+   "date.month_short.11": "11月",
+   "date.month_short.12": "12月",
+   "settings.theme.light_rose": "カスタム · ライトローズ",
++  "settings.theme.warm_moon": "Warm Moon",
+   "settings.theme.dark_legacy": "ダーク（クラシック）",
+   "settings.theme.dark_gray": "ダークグレー",
+   "settings.colors.accent": "アクセントカラー",
+diff --git a/locales/ko.json b/locales/ko.json
+index c57e9bf..64b0014 100644
+--- a/locales/ko.json
++++ b/locales/ko.json
+@@ -848,6 +848,7 @@
+   "date.month_short.11": "11월",
+   "date.month_short.12": "12월",
+   "settings.theme.light_rose": "사용자 지정 · 밝은 장미색",
++  "settings.theme.warm_moon": "Warm Moon",
+   "settings.theme.dark_legacy": "클래식 어둡게",
+   "settings.theme.dark_gray": "진한 회색",
+   "settings.colors.accent": "강조 색상",
+diff --git a/locales/pt-BR.json b/locales/pt-BR.json
+index 07952f7..da4b223 100644
+--- a/locales/pt-BR.json
++++ b/locales/pt-BR.json
+@@ -848,6 +848,7 @@
+   "date.month_short.11": "Nov",
+   "date.month_short.12": "Dez",
+   "settings.theme.light_rose": "Personalizado · Rosa claro",
++  "settings.theme.warm_moon": "Warm Moon",
+   "settings.theme.dark_legacy": "Escuro clássico",
+   "settings.theme.dark_gray": "Cinza escuro",
+   "settings.colors.accent": "Cor de destaque",
+diff --git a/locales/zh-CN.json b/locales/zh-CN.json
+index ba00cb7..c317f47 100644
+--- a/locales/zh-CN.json
++++ b/locales/zh-CN.json
+@@ -848,6 +848,7 @@
+   "date.month_short.11": "11月",
+   "date.month_short.12": "12月",
+   "settings.theme.light_rose": "自定义 · 浅玫瑰",
++  "settings.theme.warm_moon": "Warm Moon",
+   "settings.theme.dark_legacy": "经典深色",
+   "settings.theme.dark_gray": "深灰色",
+   "settings.colors.accent": "强调色",
+diff --git a/locales/zh-TW.json b/locales/zh-TW.json
+index 7e36d0c..cbd4fa0 100644
+--- a/locales/zh-TW.json
++++ b/locales/zh-TW.json
+@@ -848,6 +848,7 @@
+   "date.month_short.11": "11月",
+   "date.month_short.12": "12月",
+   "settings.theme.light_rose": "自訂 · 淺玫瑰",
++  "settings.theme.warm_moon": "Warm Moon",
+   "settings.theme.dark_legacy": "經典深色",
+   "settings.theme.dark_gray": "深灰色",
+   "settings.colors.accent": "強調色",

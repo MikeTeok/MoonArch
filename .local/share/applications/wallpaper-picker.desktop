@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Wallpaper Picker
+Comment=Change the Caelestia Ink wallpaper
+Exec=/home/miketeok/.cargo/bin/crabshell ipc shell toggle picker
+Icon=preferences-desktop-wallpaper-symbolic
+Terminal=false
+Categories=Utility;
+Keywords=wallpaper;background;desktop;picker;

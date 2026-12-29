@@ -1,0 +1,551 @@
+//! The floating top bar: workspace dots on the left, music and the clock in
+//! the middle, status glyphs on the right. The Bar Layout settings switch
+//! between one full-width bar, separated floating pills, and a flush bar,
+//! and control its height, radius, shadow, gaps and reserved screen space.
+
+use crate::calendar;
+use crate::config;
+use crate::menus;
+use crate::panels;
+use crate::state::{self, Panel};
+use crate::theme::*;
+use crabshell::prelude::*;
+
+fn isz(base: f32, scale: f32) -> u32 {
+  (base * scale).round().max(8.0) as u32
+}
+
+fn up(base: f32, scale: f32) -> u32 {
+  (base * scale).round().max(0.0) as u32
+}
+
+/// The shared drop shadow with its alpha scaled to `alpha` (0..=255).
+fn shadow_with(alpha: u8) -> Option<Shadow> {
+  (alpha > 0).then(|| Shadow::new(0.0, 5.0, 26.0, Color::rgba(0, 0, 0, alpha)).cut_out())
+}
+
+/// Shadow of the date pill fading out as the calendar takes over.
+fn fading_shadow(factor: f32) -> Option<Shadow> {
+  shadow_with((0x59 as f32 * (1.0 - factor.clamp(0.0, 1.0))).round() as u8)
+}
+
+/// Shadow of the calendar card, matching the date pill's shadow as the
+/// panel takes over.
+fn arriving_shadow(factor: f64) -> Option<Shadow> {
+  shadow_with((0x59 as f64 * factor.clamp(0.0, 1.0)).round() as u8)
+}
+
+pub fn bar(cx: &Cx, output: &Output) -> PanelWindow {
+  let single_rect = cx.signal(Rect::default());
+  let left_rect = cx.signal(Rect::default());
+  let music_rect = cx.signal(Rect::default());
+  let center_rect = cx.signal(Rect::default());
+  let right_rect = cx.signal(Rect::default());
+  let clock_rect = cx.signal(Rect::default());
+
+  let players = cx.mpris().players();
+  let music_shown = cx.memo(move || players.with(|all| !all.is_empty()));
+
+  let monitor = output.name();
+  let cal_open = state::shell(cx).panel(Panel::Calendar);
+  let frame = calendar::controller(
+    cx,
+    cal_open,
+    monitor.clone(),
+    center_rect,
+    clock_rect,
+    single_rect,
+  );
+
+  let key = cx.memo(move || format!("{:?}|{:?}", config::bar(), config::palette()));
+
+  // Blur and pointer region: the bar's pills, plus the calendar card while
+  // it is revealing. In split layout the centre pill is replaced by the
+  // card, so it isn't counted twice.
+  let region = cx.memo(move || {
+    let b = config::bar();
+    let f = frame.get();
+    let radius = b.radius;
+    let panel = if f.active {
+      calendar::panel_region(&f)
+    } else {
+      None
+    };
+    let rects = if b.split {
+      let mut rects = vec![left_rect.get()];
+      if music_shown.get() {
+        rects.push(music_rect.get());
+      }
+      rects.push(right_rect.get());
+      if !(f.active && panel.is_some()) {
+        rects.push(center_rect.get());
+      }
+      rects
+    } else {
+      vec![single_rect.get()]
+    };
+    let mut out = panels::union_region(&rects, radius);
+    if let Some(extra) = panel {
+      out = Some(match out {
+        Some(prev) => prev.union(extra),
+        None => extra,
+      });
+    }
+    out
+  });
+  let blur = move || region.get();
+  let mask = move || Some(region.get().unwrap_or_else(Region::empty));
+
+  // The soft shadow of the calendar card in split layout. Cut out under
+  // the box so the translucent fill never shows shadow through itself.
+  // In single-bar layout the canvas paints the body's shadow around the
+  // bar+panel+fillet outline instead (see `calendar::paint`).
+  let shadow_visible = move || {
+    let b = config::bar();
+    b.split && b.shadow && frame.with(|f| f.active && calendar::card_shadow_factor(f) > 0.001)
+  };
+  let card_shadow_box = Stack::new().style(move || {
+    let f = frame.get();
+    let b = config::bar();
+    let g = &f.geom.panel;
+    let mut st = Style::new()
+      .left(g.x as f32)
+      .top(g.y as f32)
+      .width(g.width as f32)
+      .height(g.height as f32)
+      .radius(g.radius as f32)
+      .background(CLEAR);
+    if b.shadow && let Some(shadow) = arriving_shadow(calendar::card_shadow_factor(&f)) {
+      st = st.shadow(shadow);
+    }
+    st
+  });
+  let card_shadow = Stack::new()
+    .visible(shadow_visible)
+    .style(move || {
+      let f = frame.get();
+      let b = config::bar();
+      Style::new()
+        .left(0.0)
+        .top(0.0)
+        .width(f.geom.window_width as f32)
+        .height(calendar::window_height(b) as f32)
+        .clip(true)
+    })
+    .child(card_shadow_box);
+
+  // The calendar body painted under the bar content. In single-bar layout
+  // this also paints the bar background around it as one silhouette, so
+  // translucent layers never stack.
+  let surface = Canvas::new(move |pen| {
+    let f = frame.get();
+    calendar::paint(pen, &f);
+  })
+  .style(Style::new());
+
+  let content = Row::new()
+    .align(Align::Start)
+    .style(move || {
+      let b = config::bar();
+      Style::new()
+        .padding_top(b.vertical_gap.round().max(0.0) as u32)
+        .padding_left(b.horizontal_gap.round().max(0.0) as u32)
+        .padding_right(b.horizontal_gap.round().max(0.0) as u32)
+    })
+    .children_keyed(
+      move || vec![key.get()],
+      |k: &String| k.clone(),
+      move |cx, _| {
+        let b = config::bar();
+        let scale = (b.height / 40.0).clamp(0.6, 1.8);
+        let left = workspaces(cx, monitor.clone(), scale);
+        let music = music_pill(cx, scale);
+        let clock = clock(cx, scale, clock_rect);
+        let status = status(cx, scale);
+
+        let inner = if b.split {
+          let pill = move |pad_h: u32| {
+            let b = config::bar();
+            let mut st = bar_style()
+              .height(b.height.round().max(1.0))
+              .padding(0, pad_h);
+            if b.shadow {
+              st = st.shadow(SHADOW);
+            }
+            st
+          };
+          let p = up(10.0, scale);
+          Row::new()
+            .align(Align::Center)
+            .style(move || {
+              Style::new()
+                .grow(1.0)
+                .basis(0.0)
+                .height(config::bar().height.max(1.0))
+            })
+            .child(
+              Row::new()
+                .style(move || Style::new().grow(1.0).basis(0.0))
+                .align(Align::Center)
+                .gap(up(10.0, scale))
+                .child(
+                  Row::new()
+                    .geometry(left_rect)
+                    .align(Align::Center)
+                    .style(move || pill(p))
+                    .child(left),
+                )
+                .child(
+                  Row::new()
+                    .geometry(music_rect)
+                    .align(Align::Center)
+                    .style(move || pill(up(4.0, scale)))
+                    .visible(move || music_shown.get())
+                    .child(music),
+                ),
+            )
+            .child(
+              Row::new()
+                .geometry(center_rect)
+                .align(Align::Center)
+                .style(move || {
+                  let b = config::bar();
+                  let f = frame.get();
+                  // While the calendar is revealing, the canvas owns this
+                  // pill's fill and border, and the shadow hands over to the
+                  // calendar card's shadow widget.
+                  let mut st = if f.active {
+                    Style::new()
+                      .background(CLEAR)
+                      .radius(b.radius)
+                      .border(1.0, CLEAR)
+                      .color(text())
+                      .font(sans(14.0))
+                  } else {
+                    bar_style()
+                  };
+                  st = st.height(b.height.round().max(1.0)).padding(0, p);
+                  if b.shadow {
+                    if f.active {
+                      if let Some(shadow) = fading_shadow(f.shadow_factor as f32) {
+                        st = st.shadow(shadow);
+                      }
+                    } else {
+                      st = st.shadow(SHADOW);
+                    }
+                  }
+                  st
+                })
+                .child(clock),
+            )
+            .child(
+              Row::new()
+                .style(move || Style::new().grow(1.0).basis(0.0))
+                .justify(Justify::End)
+                .align(Align::Center)
+                .child(
+                  Row::new()
+                    .geometry(right_rect)
+                    .align(Align::Center)
+                    .style(move || pill(p))
+                    .child(status),
+                ),
+            )
+        } else {
+          Row::new()
+            .geometry(single_rect)
+            .style(move || {
+              // The canvas owns the single-bar body: its fill, border and
+              // caelestia-ink ring shadow around the bar alone (closed) or
+              // the bar+calendar silhouette with junction fillets (open).
+              let b = config::bar();
+              Style::new()
+                .background(CLEAR)
+                .radius(b.radius)
+                .border(1.0, CLEAR)
+                .color(text())
+                .font(sans(14.0))
+                .height(b.height.round().max(1.0))
+                .padding(0, up(12.0, scale))
+                .grow(1.0)
+                .basis(0.0)
+            })
+            .gap(up(6.0, scale))
+            .align(Align::Center)
+            .child(
+              Row::new()
+                .style(move || Style::new().grow(1.0).basis(0.0))
+                .gap(up(4.0, scale))
+                .align(Align::Center)
+                .child(left)
+                .child(music),
+            )
+            .child(clock)
+            .child(
+              Row::new()
+                .style(move || Style::new().grow(1.0).basis(0.0))
+                .justify(Justify::End)
+                .align(Align::Center)
+                .child(status),
+            )
+        };
+        Button::new(inner)
+          .accessible_name("Bar — right-click for settings")
+          .cursor(CursorShape::Default)
+          .style(move || Style::new().grow(1.0).basis(0.0))
+          .on_right_click(|cx| menus::bar_menu(cx))
+      },
+    );
+
+  let calendar_content = calendar::content(cx, cal_open, frame);
+
+  PanelWindow::new(output)
+    .anchors(Edge::Top | Edge::Left | Edge::Right)
+    .margins(Margins::new(0, 0, 0, 0))
+    // The surface always has room for the expanded calendar and its liquid
+    // overshoot, so revealing never has to resize the layer surface.
+    .height(move || calendar::window_height(config::bar()))
+    .exclusive_zone(move || {
+      let b = config::bar();
+      if b.reserve {
+        (b.vertical_gap + b.height + b.reserve_gap).round() as i32
+      } else {
+        0
+      }
+    })
+    .layer(Layer::Top)
+    .namespace("warm-moon-bar")
+    .style(move || Style::new())
+    .blur(blur)
+    .mask(mask)
+    .keyboard_focus(move || {
+      if cal_open.get() {
+        KeyboardFocus::Exclusive
+      } else {
+        KeyboardFocus::None
+      }
+    })
+    .focus_grab(cal_open)
+    .on_key(move |_cx, event| {
+      if event.key == Key::Escape && cal_open.get_untracked() {
+        cal_open.set(false);
+        true
+      } else {
+        false
+      }
+    })
+    .child(
+      Stack::new()
+        .child(card_shadow)
+        .child(surface)
+        .child(content)
+        .child(calendar_content),
+    )
+}
+
+/// Existing workspaces on this monitor as dots; the active one stretches
+/// into a pill in the accent colour.
+fn workspaces(cx: &Cx, monitor: String, scale: f32) -> Row {
+  let all = cx.hyprland().workspaces_on(&monitor);
+  let mine = cx.memo(move || {
+    let mut mine: Vec<_> = all.with(|all| all.iter().filter(|w| !w.is_special()).cloned().collect());
+    mine.sort_by_key(|w| w.number().unwrap_or(i64::MAX as _));
+    mine
+  });
+  let dot_h = (8.0 * scale).round().max(4.0);
+  let dot_r = (dot_h / 2.0).max(2.0);
+  Row::new().gap(up(2.0, scale)).align(Align::Center).children_keyed(
+    move || mine.get(),
+    |w| w.name.clone(),
+    move |_cx, ws| {
+      let active = move || ws.with(|w| w.active);
+      let urgent = move || ws.with(|w| w.urgent);
+      Button::new(
+        Row::new().style(move || {
+          Style::new()
+            .height(dot_h)
+            .width(if active() { 20.0 * scale } else { 8.0 * scale })
+            .radius(dot_r)
+            .background(if urgent() {
+              danger()
+            } else if active() {
+              accent()
+            } else {
+              faint()
+            })
+            .transition(Transition::new(180).easing(Easing::Bezier(0.2, 0.8, 0.2, 1.0)))
+        }),
+      )
+      .accessible_name(move || format!("Workspace {}", ws.with(|w| w.name.clone())))
+      .style(move || Style::new().padding(up(6.0, scale), up(5.0, scale)))
+      .hover_style(move || Style::new().background(hover()).radius((10.0 * scale).max(4.0)))
+      .on_right_click(|cx| menus::bar_menu(cx))
+      .on_click(move |cx| {
+        let ws = ws.get_untracked();
+        let target = match ws.number() {
+          Some(n) => n.to_string(),
+          None => format!("name:{}", ws.name),
+        };
+        cx.hyprland().focus_workspace(&target);
+      })
+    },
+  )
+}
+
+fn pill_button(child: impl Widget + 'static, scale: f32) -> Button {
+  let pad_v = up(7.0, scale);
+  let pad_h = up(9.0, scale);
+  let radius = (10.0 * scale).max(4.0);
+  Button::new(child)
+    .style(move || Style::new().padding(pad_v, pad_h).radius(radius).transition(FADE))
+    .hover_style(move || Style::new().background(hover()))
+    .pressed_style(move || Style::new().scale(0.95))
+    .on_right_click(|cx| menus::bar_menu(cx))
+}
+
+/// A small now-playing capsule that opens the music panel.
+fn music_pill(cx: &Cx, scale: f32) -> Row {
+  let players = cx.mpris().players();
+  let player = cx.memo(move || {
+    players.with(|all| {
+      all.iter()
+        .find(|p| p.status == PlaybackStatus::Playing)
+        .or(all.first())
+        .cloned()
+    })
+  });
+  let shown = cx.memo(move || player.with(Option::is_some));
+  let title = cx.memo(move || {
+    player.with(|p| {
+      p.as_ref().map_or_else(String::new, |p| {
+        if p.artists.is_empty() {
+          p.title.clone()
+        } else {
+          format!("{} — {}", p.artists.join(", "), p.title)
+        }
+      })
+    })
+  });
+  let playing = move || player.with(|p| p.as_ref().is_some_and(|p| p.status == PlaybackStatus::Playing));
+  let icon_sz = isz(15.0, scale);
+  let text_sz = (12.5 * scale).max(8.0);
+  let max_w = (150.0 * scale).max(60.0);
+  Row::new().visible(move || shown.get()).child(
+    pill_button(
+      Row::new()
+        .align(Align::Center)
+        .gap(up(7.0, scale))
+        .child(Icon::new(move || {
+          named(if playing() {
+            "media-playback-start-symbolic"
+          } else {
+            "media-playback-pause-symbolic"
+          })
+        }).size(icon_sz).tint(move || Some(accent())))
+        .child(
+          Text::new(move || title.get())
+            .elide(Elide::End)
+            .style(move || Style::new().font(sans(text_sz)).color(text()).max_width(max_w)),
+        ),
+      scale,
+    )
+    .accessible_name("Music")
+    .on_click(move |cx| state::toggle(cx, Panel::Music)),
+  )
+}
+
+fn clock(cx: &Cx, scale: f32, rect: Signal<Rect>) -> Button {
+  let now = cx.clock(Precision::Minute);
+  let text_sz = (14.0 * scale).max(9.0);
+  pill_button(
+    Text::new(move || now.get().strftime("%a %d %b  %I:%M %p").to_string())
+      .style(move || Style::new().font(medium(text_sz)).color(text())),
+    scale,
+  )
+  .geometry(rect)
+  .accessible_name("Calendar")
+  .on_click(move |cx| state::toggle(cx, Panel::Calendar))
+}
+
+/// Wi-Fi, Bluetooth, volume, battery and the power button.
+fn status(cx: &Cx, scale: f32) -> Row {
+  let bt = cx.bluetooth();
+  let adapters = bt.adapters();
+  let bt_on = move || adapters.with(|a| a.iter().any(|a| a.powered));
+  let bt_connected = move || bt.devices().with(|d| d.iter().any(|d| d.connected));
+
+  let sink = cx.audio().default_sink();
+  let vol_icon = move || {
+    named(sink.with(|s| {
+      s.as_ref()
+        .map_or("audio-volume-muted-symbolic", |s| speaker(s.muted, s.volume_percent))
+    }))
+  };
+  let battery = cx.upower().display_device();
+
+  let sz = isz(17.0, scale);
+  let pad_v = up(7.0, scale);
+  let pad_h = up(8.0, scale);
+  let radius = (10.0 * scale).max(4.0);
+  let pad_button = move |btn: Button| {
+    btn
+      .style(move || Style::new().padding(pad_v, pad_h).radius(radius).transition(FADE))
+      .hover_style(move || Style::new().background(hover()))
+  };
+
+  Row::new().align(Align::Center).gap(up(2.0, scale))
+    .child(
+      pad_button(
+        pill_button(icon("network-wireless-symbolic", sz, move || Some(text())), scale)
+          .accessible_name("Wi-Fi and network")
+          .on_click(move |cx| state::toggle(cx, Panel::Control)),
+      ),
+    )
+    .child(
+      pad_button(
+        pill_button(
+          Icon::new(move || named(if bt_on() { "bluetooth-active-symbolic" } else { "bluetooth-disabled-symbolic" }))
+            .size(sz)
+            .tint(move || Some(if bt_connected() { accent() } else { text() })),
+          scale,
+        )
+        .accessible_name("Bluetooth")
+        .on_click(move |cx| state::toggle(cx, Panel::Control)),
+      ),
+    )
+    .child(
+      Button::new(Icon::new(vol_icon).size(sz).tint(move || Some(text())))
+        .accessible_name("Volume")
+        .style(move || Style::new().padding(pad_v, pad_h).radius(radius).transition(FADE))
+        .hover_style(move || Style::new().background(hover()))
+        .on_scroll(|cx, steps| cx.audio().change_volume(steps * 5))
+        .on_middle_click(|cx| cx.audio().toggle_mute())
+        .on_right_click(|cx| menus::bar_menu(cx))
+        .on_click(move |cx| state::toggle(cx, Panel::Control)),
+    )
+    .child(
+      pad_button(
+        pill_button(
+          Icon::new(move || {
+            battery.with(|b| {
+              b.as_ref()
+                .map_or_else(|| named("battery-symbolic"), |b| named(&b.icon_name))
+            })
+          })
+          .size(sz)
+          .tint(move || Some(text())),
+          scale,
+        )
+        .accessible_name("Battery")
+        .visible(move || battery.with(|b| b.as_ref().is_some_and(|b| b.present)))
+        .on_click(move |cx| state::toggle(cx, Panel::Control)),
+      ),
+    )
+    .child(
+      pad_button(
+        pill_button(icon("system-shutdown-symbolic", sz, move || Some(danger())), scale)
+          .accessible_name("Power and session")
+          .on_click(move |cx| state::toggle(cx, Panel::Session)),
+      ),
+    )
+}

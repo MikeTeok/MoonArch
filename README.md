@@ -1,0 +1,233 @@
+# MoonArch
+
+A **dotfiles-style backup** of the Warm Moon Hyprland desktop on Arch Linux: a Rosé Pine
+Moon palette shared across Hyprland, Warm Moon (Crabshell), the GTK file picker,
+Cajonera, the login greeter, terminal, editor, and CLI.
+
+**The repo root mirrors `$HOME`.** A file at `.config/hypr/hyprland.lua` in this repo
+belongs at `~/.config/hypr/hyprland.lua`; `.local/share/themes/...` belongs under
+`~/.local/share/themes/...`; `Documents/Github/...` belongs under
+`~/Documents/Github/...`, and so on. The only non-home files are repo metadata:
+`README.md`, `restore.sh`, `.gitignore`, and `.git/`.
+
+Snapshot date: **2026-12-29**
+Host: Arch Linux (`archmoon`), Hyprland 0.57.2, Crabshell 1.4.0, Rio 0.5.32, Gram 3.8.1,
+greetd 0.10.3, Cajonera `d85dc78` (`v0.7.1-13-gd85dc78`).
+
+Build outputs, binaries, caches, browser data, tokens, and generated databases are
+intentionally excluded.
+
+---
+
+## Layout (`repo path` = `$HOME-relative path`)
+
+| Repo path | What it is |
+| --- | --- |
+| `.config/hypr/hyprland.lua` | Hyprland bindings, blur, borders, hyprbars, autostart |
+| `.config/crabshell/` | Installed Warm Moon shell crate (`Cargo.toml`, `Cargo.lock`, `src/` incl. fonts) |
+| `Documents/Github/crabshell/desktops/warm-moon/` | Working repo copy of the Warm Moon crate (matches `.config/crabshell`) |
+| `.local/state/warm-moon/state.json` | Saved palette, opacity 60, icon theme, pins, bar/dock preferences, wallpaper |
+| `.local/share/applications/wallpaper-picker.desktop` | Wallpaper picker launcher |
+| `.local/share/themes/WarmMoon/gtk-3.0/gtk.css` | Generated GTK 3 file-picker theme snapshot |
+| `.config/gtk-3.0/settings.ini` | GTK 3 theme, font, dark preference, icon theme |
+| `.config/gtk-4.0/settings.ini` | GTK 4 font, dark preference, icon theme |
+| `.local/share/fonts/Rubik-VF.ttf` | Rubik variable font used by Warm Moon and GTK |
+| `.config/rio/config.toml`, `.config/rio/themes/` | Active Rio config and Rosé Pine themes |
+| `.rio/themes/` | Older duplicate Rio theme copy present on the original machine (not active) |
+| `.config/gram/settings.jsonc` | Gram font sizes and Rosé Pine Moon transparency overrides |
+| `.config/opencode/cli.json` | OpenCode theme selection and UI settings |
+| `.config/opencode/themes/rosepine-transparent.json` | Custom transparent Rosé Pine theme |
+| `.config/cajonera/config.toml` | `theme = "warm_moon"`, `opacity = 60` |
+| `.local/share/applications/cajonera.desktop` | Installed desktop entry (absolute Exec path) |
+| `.local/share/icons/hicolor/` | Installed Cajonera PNG/SVG icons |
+| `Documents/Github/cajonera/` | Cajonera **overlay only**: all modified/new source files + `warm-moon.patch` |
+| `Documents/Github/warm-moon-greeter/` | Complete greeter source, assets, installer, and `install/` configs |
+| `.config/fish/config.fish`, `.config/fish/themes/Rosé Pine Moon.theme` | Fish startup and palette |
+| `.config/oh-my-posh/easy-term.omp.json` | Rosé Pine Moon Oh My Posh prompt |
+| `.config/mimeapps.list` | Default apps (Zen browser for web) |
+| `Pictures/pink-clouds.jpg` | Shared desktop, lock screen, and greeter wallpaper |
+
+### GTK file picker theme
+
+The source of truth is `.config/crabshell/src/gtk.rs`. It generates the GTK CSS from the
+live Warm Moon palette and rewrites it whenever the palette or opacity changes in Warm
+Moon Settings.
+
+- The whole chooser uses **one** background colour: `.background` and the separate CSD
+  headerbar/titlebar paint `rgba(base, opacity / 100)`.
+- The opacity setting of **60** is used directly as alpha **0.60**
+  (`rgba(35, 33, 54, 0.60)` for Rosé Pine Moon base `#232136`), with no easing or
+  conversion.
+- Sidebar, path bar, toolbar, list/icon views, tree headers, and action bar are
+  transparent, so they do not stack alpha on top of the single backing surface.
+  Buttons, entries, selected rows, menus, and popovers keep solid palette tokens.
+- Generated snapshot: `.local/share/themes/WarmMoon/gtk-3.0/gtk.css`.
+- Already-running GTK apps need a restart to reload regenerated CSS; newly launched
+  file pickers load the current theme.
+
+### Warm Moon shell
+
+`.config/crabshell` is the installed Warm Moon shell crate. It includes the bar, dock,
+launcher, calendar, music, OSD, session menu, lock screen, settings app, embedded fonts,
+and:
+
+- preserved theme constants (`SHELL_BG` alpha `0x88`, transparent `BAR_BORDER`);
+- live palette and opacity handling in `theme.rs`, `config.rs`, and `state.rs`;
+- icon-theme propagation in `icons.rs` (GTK settings, gsettings, and shell state);
+- `gtk.rs` for the live file-picker theme.
+
+`Documents/Github/crabshell/desktops/warm-moon/` is the matching repo working copy from
+the original machine; both copies are byte-for-byte identical.
+
+### Cajonera
+
+Upstream baseline: `https://github.com/javicordero/cajonera.git` at commit
+`d85dc789acb16721b0f1315db6eb6da41a6094c3` (`v0.7.1-13-gd85dc78`).
+
+`Documents/Github/cajonera/` is not a full Cajonera checkout. It contains only the files
+we changed/added at their real paths plus `warm-moon.patch` (tracked-file diff):
+
+- `crates/cajonera-core/src/config/schema.rs` and `crates/cajonera/src/...`
+- `crates/cajonera/src/warm_moon.rs` (new file; excluded from `warm-moon.patch`)
+- `locales/*.json` and `docs/*.md`
+
+The `warm_moon` appearance theme reads
+`~/.local/state/warm-moon/state.json` (`warm-moon preferences.palette`) and polls it so
+palette edits in Warm Moon Settings reach Cajonera live. Warm Moon's eleven roles are
+mapped to Cajonera's semantic tokens. `.config/cajonera/config.toml` selects
+`theme = "warm_moon"` and `opacity = 60`.
+
+### Rio, Gram, OpenCode
+
+- **Rio:** `.config/rio/config.toml` selects `rose-pine-moon.toml`, sets 0.7 window
+  opacity, disables decorations, hides the single-tab strip, and uses 12px margins. The
+  active Moon theme uses background `#201727`. `.rio/themes` is an older duplicate from
+  the original machine and is not the active config.
+- **Gram:** `.config/gram/settings.jsonc` selects built-in Rosé Pine Moon with
+  `theme_overrides` making the window, editor, panels, title/status bars, tabs, toolbar,
+  and terminal transparent (base `#232136bf`). No extra custom Gram theme files existed.
+- **OpenCode:** `.config/opencode/cli.json` selects `rosepine-transparent`;
+  `.config/opencode/themes/rosepine-transparent.json` makes the main background
+  transparent (`"none"`) and uses Rosé Pine Moon surfaces, borders, and syntax colours.
+
+---
+
+## Restore
+
+> `restore.sh` merges the backed-up trees into `$HOME` and overwrites files with the same
+> paths. It does not delete unrelated files, use `sudo`, build binaries, or replace
+> tokens. Commit or back up anything you want to keep first.
+
+### 1. Install prerequisites
+
+Approximate package/tool set used by the setup:
+
+```bash
+sudo pacman -S --needed hyprland rio gram greetd sway fish gtk3 \
+  xdg-desktop-portal xdg-desktop-portal-hyprland hyprpolkitagent fontconfig
+```
+
+Install separately if missing (some are AUR packages on Arch):
+
+- **Oh My Posh / Zen browser:** `oh-my-posh-bin` and `zen-browser-bin` (e.g. via
+  `paru -S oh-my-posh-bin zen-browser-bin`), or install them upstream.
+- **MacTahoe icon theme:** `cd ~/Documents/Github/MacTahoe-icon-theme && ./install.sh`
+  (the upstream checkout installs `MacTahoe`, `MacTahoe-light`, and `MacTahoe-dark`; this
+  backup selects `MacTahoe-dark`).
+- **Crabshell 1.4.0:** `cargo install crabshell --version 1.4.0` (binary expected at
+  `~/.cargo/bin/crabshell`).
+- **Cajonera:** build from source as shown below.
+- **OpenCode:** install it from your preferred upstream method; only its config/theme
+  are backed up here.
+- **Oh My Posh** also needs Nerd Font glyphs in the terminal font for the prompt.
+
+### 2. Merge the home-mirrored files into `$HOME`
+
+```bash
+cd ~/Documents/Github/MoonArch
+./restore.sh
+```
+
+This copies `.config/`, `.local/`, `.rio/`, `Pictures/`, and the three backed-up
+`Documents/Github/` folders (`warm-moon-greeter`, `crabshell/desktops/warm-moon`,
+`cajonera` overlay) into their matching locations under `$HOME`, refreshes the font
+cache, sets GTK/icon gsettings when available, and updates the desktop database. It
+never copies `README.md`, `restore.sh`, `.gitignore`, or `.git/`.
+
+### 3. Finish the pieces that need building or root
+
+**Cajonera** (user-level build/install; upstream installer may use `sudo` for system
+paths depending on flags — check its output):
+
+```bash
+git clone https://github.com/javicordero/cajonera.git ~/Documents/Github/cajonera
+cd ~/Documents/Github/cajonera
+git checkout d85dc789acb16721b0f1315db6eb6da41a6094c3
+git apply ~/Documents/Github/MoonArch/Documents/Github/cajonera/warm-moon.patch
+cp -a ~/Documents/Github/MoonArch/Documents/Github/cajonera/. .
+./packaging/install.sh
+```
+
+Then re-run `./restore.sh` from MoonArch (or copy `.config/cajonera/config.toml`,
+`.local/share/applications/cajonera.desktop`, and the hicolor icons) if the upstream
+installer overwrote the desktop entry or config. The desktop entry contains
+`/home/miketeok/.local/bin/cajonera`; `restore.sh` rewrites `/home/miketeok/` to your
+`$HOME`, so adjust further if your install location differs.
+
+**Warm Moon greeter** (asks for `sudo`; keep tty2 available as a fallback):
+
+```bash
+bash ~/Documents/Github/MoonArch/Documents/Github/warm-moon-greeter/install.sh
+```
+
+It builds the release binary, installs `/usr/local/bin/warm-moon-greeter` and
+`/usr/local/bin/warm-moon-greeter-session`, writes `/etc/greetd/config.toml` and
+`/etc/greetd/sway-config` from `install/`, runs `crabshell setup lock` and
+`crabshell setup greeter`, and enables `greetd.service`. Those two `/etc/greetd` files
+and the session wrapper are not under `$HOME`, so their source copies live in
+`Documents/Github/warm-moon-greeter/install/` and are installed by `install.sh`.
+
+**Warm Moon shell:** Hyprland's `hyprland.start` hook launches
+`~/.cargo/bin/crabshell run`; Crabshell builds and runs `~/.config/crabshell` (Warm Moon)
+and reloads it when source changes. On a fresh install, log into a TTY and run
+`~/.cargo/bin/crabshell run` or start Hyprland after placing the files.
+
+**Restore manually instead of using `restore.sh`:**
+
+```bash
+cd ~/Documents/Github/MoonArch
+cp -a .config .local .rio Pictures ~/
+mkdir -p ~/Documents/Github/crabshell/desktops ~/Documents/Github/cajonera
+cp -a Documents/Github/warm-moon-greeter ~/Documents/Github/
+cp -a Documents/Github/crabshell/desktops/warm-moon ~/Documents/Github/crabshell/desktops/
+cp -a Documents/Github/cajonera/. ~/Documents/Github/cajonera/
+```
+
+**Shell:** set Fish as login shell if desired (`chsh -s /usr/bin/fish`), install the Nerd
+Font used in Rio if needed, and restart the session/apps. Existing GTK apps (including
+browsers) must be restarted to reload the regenerated WarmMoon theme. `state.json`
+contains `/home/miketeok/...` absolute paths; `restore.sh` rewrites them to your `$HOME`.
+
+---
+
+## Intentionally not backed up
+
+- `.config/opencode/service.json` (contains a service password/token) and OpenCode
+  runtime data under `.local/share/opencode`, `.local/state/opencode`, `.opencode/bin/`.
+- Gram databases, logs, downloaded language servers, and extensions under
+  `.local/share/gram`; only `.config/gram/settings.jsonc` is custom.
+- Cajonera/greeter compiled binaries (`~/.local/bin/cajonera`) and `target/` build
+  directories (source and installer are included).
+- Browser profiles/caches (Zen), shell history, dconf/pulse cookies, and other
+  machine-local state.
+- MacTahoe icon theme files under `.local/share/icons/MacTahoe*` (install from upstream).
+- System-owned package files and `/etc/pam.d/*`.
+
+## Upstream references
+
+- Crabshell: <https://github.com/w0x7y/crabshell> (Warm Moon crate uses `crabshell 1.4.0`)
+- Cajonera: <https://github.com/javicordero/cajonera> (`d85dc78`)
+- MacTahoe icons: <https://github.com/vinceliuice/MacTahoe-icon-theme>
+- Rosé Pine Rio themes: <https://github.com/rose-pine/rio-terminal>
+- Rio terminal: <https://github.com/raphamorim/rio>
+- Gram editor: <https://gram-editor.com>

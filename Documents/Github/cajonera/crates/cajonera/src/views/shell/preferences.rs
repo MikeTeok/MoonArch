@@ -1,0 +1,1461 @@
+//! Settings and Shortcuts window with separated sidebar tabs and interactive HSV color wheels.
+//!
+//! Draft changes stay local until the atomic configuration write succeeds.
+
+use std::sync::OnceLock;
+
+use super::*;
+use cajonera_core::config::{
+    Appearance as AppearanceConfig, Config, ICON_SIZE_MAX, ICON_SIZE_MIN, Language, OPACITY_MAX,
+    OPACITY_MIN, Theme,
+};
+use rune::{Phase, Pixels, SurfaceFit};
+
+/// Active tab inside the Settings window.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SettingsTab {
+    #[default]
+    General,
+    Colors,
+    Files,
+    Shortcuts,
+    Updates,
+}
+
+#[derive(Clone, Debug)]
+pub enum Panel {
+    Settings {
+        config: Box<Config>,
+        tab: SettingsTab,
+    },
+    Shortcuts,
+    Saving(Box<AppearanceConfig>),
+}
+
+impl Panel {
+    pub fn preview_theme(&self) -> Option<theme::ThemeMode> {
+        match self {
+            Self::Settings { config, .. } => Some(config.appearance.theme.into()),
+            Self::Saving(a) => Some(a.theme.into()),
+            Self::Shortcuts => None,
+        }
+    }
+
+    pub fn preview_appearance(&self) -> Option<&AppearanceConfig> {
+        match self {
+            Self::Settings { config, .. } => Some(&config.appearance),
+            Self::Saving(a) => Some(a),
+            Self::Shortcuts => None,
+        }
+    }
+}
+
+/// Sizes the icon-size option steps through (config range 16..=256).
+const ICON_SIZE_PRESETS: [u16; 9] = [16, 24, 32, 48, 64, 96, 128, 192, 256];
+
+fn icon_size_up(current: u16) -> u16 {
+    ICON_SIZE_PRESETS
+        .iter()
+        .copied()
+        .find(|&v| v > current)
+        .unwrap_or(ICON_SIZE_MAX)
+}
+
+fn icon_size_down(current: u16) -> u16 {
+    ICON_SIZE_PRESETS
+        .iter()
+        .rev()
+        .copied()
+        .find(|&v| v < current)
+        .unwrap_or(ICON_SIZE_MIN)
+}
+
+/// Generates a crisp 240×240 anti-aliased hue/saturation color wheel image once.
+fn color_wheel_pixels() -> &'static Pixels {
+    static WHEEL: OnceLock<Pixels> = OnceLock::new();
+    WHEEL.get_or_init(|| {
+        const SIZE: u32 = 240;
+        let center = (SIZE as f32 - 1.0) * 0.5;
+        let radius = SIZE as f32 * 0.5 - 2.0;
+        let mut rgba = vec![0u8; (SIZE * SIZE * 4) as usize];
+        for y in 0..SIZE {
+            for x in 0..SIZE {
+                let dx = x as f32 - center;
+                let dy = y as f32 - center;
+                let dist = (dx * dx + dy * dy).sqrt();
+                let alpha = ((radius + 1.0 - dist).clamp(0.0, 1.5) / 1.5 * 255.0).round() as u8;
+                if alpha == 0 {
+                    continue;
+                }
+                let sat = (dist / radius).clamp(0.0, 1.0);
+                let hue = dy.atan2(dx).to_degrees().rem_euclid(360.0);
+                let lightness = 0.94 - sat * 0.40;
+                let c = theme::hsl_to_rgb(hue, sat, lightness);
+                let idx = ((y * SIZE + x) * 4) as usize;
+                rgba[idx] = c.r;
+                rgba[idx + 1] = c.g;
+                rgba[idx + 2] = c.b;
+                rgba[idx + 3] = alpha;
+            }
+        }
+        Pixels::from_rgba(SIZE, SIZE, rgba)
+    })
+}
+
+/// Converts a local point `(x, y)` inside a wheel of diameter `size` into a `theme::Color`.
+fn color_from_wheel_point(x: f32, y: f32, size: f32, dark_tint: bool) -> theme::Color {
+    let center = size * 0.5;
+    let radius = (size * 0.5 - 2.0).max(1.0);
+    let dx = x - center;
+    let dy = y - center;
+    let dist = (dx * dx + dy * dy).sqrt();
+    let sat = (dist / radius).clamp(0.0, 1.0);
+    let hue = dy.atan2(dx).to_degrees().rem_euclid(360.0);
+    let lightness = if dark_tint {
+        0.55 - sat * 0.22
+    } else {
+        0.92 - sat * 0.38
+    };
+    theme::hsl_to_rgb(hue, sat, lightness)
+}
+
+/// Converts a `theme::Color` back to `(x, y)` inside a wheel of diameter `size`.
+fn wheel_point_for_color(color: theme::Color, size: f32) -> (f32, f32) {
+    let (h, s, _l) = theme::rgb_to_hsl(color);
+    let center = size * 0.5;
+    let radius = (size * 0.5 - 4.0).max(1.0);
+    let rad = h.to_radians();
+    let r = s.clamp(0.0, 1.0) * radius;
+    (center + rad.cos() * r, center + rad.sin() * r)
+}
+
+pub fn open(s: &mut AppState, settings: bool) {
+    let panel = if !settings {
+        Panel::Shortcuts
+    } else if s.saving.is_some() {
+        return;
+    } else {
+        let mut config = s
+            .config
+            .as_ref()
+            .map(|f| f.config().clone())
+            .unwrap_or_default();
+        config.general.language = Language::from_name(i18n::current().tag()).unwrap_or_default();
+        let initial_accent = config
+            .appearance
+            .active_accent()
+            .unwrap_or_default()
+            .to_owned();
+        let initial_tint = config
+            .appearance
+            .background_tint
+            .clone()
+            .unwrap_or_default();
+        s.accent_hex_edit = rune::TextEdit::new(initial_accent);
+        s.tint_hex_edit = rune::TextEdit::new(initial_tint);
+        Panel::Settings {
+            config: Box::new(config),
+            tab: SettingsTab::General,
+        }
+    };
+    s.shell.overlays.preferences = Some(panel);
+}
+
+fn save(s: &mut AppState, tx: &mut Tx) {
+    let Some(Panel::Settings { config: draft, .. }) = &s.shell.overlays.preferences else {
+        return;
+    };
+    let Some(mut file) = s.config.clone() else {
+        s.push_toast(ToastLevel::Error, t("settings.unavailable"));
+        return;
+    };
+    let appearance = Box::new(draft.appearance.clone());
+    file.set((**draft).clone());
+    match rune::task::spawn_reply("save-settings", s.wake.clone(), move || {
+        file.save().map_err(|e| e.to_string())?;
+        Ok(file)
+    }) {
+        Ok(job) => {
+            s.saving = Some(job);
+            if s.shell.overlays.window.visible {
+                tx.close_window()
+            }
+            s.shell.overlays.preferences = Some(Panel::Saving(appearance));
+        }
+        Err(error) => s.push_toast(ToastLevel::Error, error.to_string()),
+    }
+}
+
+pub fn settle(s: &mut AppState) -> bool {
+    let Some(result) = s.saving.as_mut().and_then(|job| job.take()) else {
+        return false;
+    };
+    s.saving = None;
+    if matches!(s.shell.overlays.preferences, Some(Panel::Saving(_))) {
+        s.shell.overlays.preferences = None;
+    }
+    match result.unwrap_or_else(|e| Err(e.to_string())) {
+        Err(error) => s.push_toast(ToastLevel::Error, error),
+        Ok(file) => {
+            let config = file.config();
+            i18n::init(Some(config.general.language.name()));
+            // Saving an unrelated setting must preserve the session's zoom and spacing.
+            let previous = s.config.as_ref().map(|old| &old.config().appearance);
+            let density_changed =
+                previous.is_none_or(|a| a.file_density != config.appearance.file_density);
+            let zoom_changed = previous.is_none_or(|a| a.icon_size != config.appearance.icon_size);
+            if density_changed {
+                s.set_file_density(config.appearance.file_density);
+            }
+            if zoom_changed {
+                s.set_icon_size(config.appearance.icon_size);
+            }
+            s.recursive_search = config.search.recursive_default;
+            let hidden = config.appearance.show_hidden;
+            s.config = Some(file);
+            crate::poll::apply_theme(s);
+            let appearance = s.appearance();
+            for files in s.files.values_mut() {
+                files.set_appearance(appearance);
+            }
+            s.shell.localize_sidebar();
+            if hidden != s.show_hidden {
+                s.set_show_hidden(hidden);
+            } else {
+                s.sync_shell();
+            }
+            s.push_toast(ToastLevel::Success, t("settings.saved"));
+        }
+    }
+    true
+}
+
+fn pick_language(s: &mut AppState, index: usize) {
+    if let Some(Panel::Settings { config: d, .. }) = &mut s.shell.overlays.preferences
+        && let Some(language) = i18n::SUPPORTED_LOCALES
+            .get(index)
+            .and_then(|locale| Language::from_name(locale.tag()))
+    {
+        d.general.language = language;
+    }
+}
+
+fn pick_theme_choice(s: &mut AppState, index: usize) {
+    if let Some(Panel::Settings { config: d, .. }) = &mut s.shell.overlays.preferences {
+        d.appearance.theme = match index {
+            0 => Theme::System,
+            1 => Theme::Dark,
+            2 => Theme::Light,
+            4 => Theme::DarkLegacy,
+            5 => Theme::LightRose,
+            6 => Theme::WarmMoon,
+            _ => Theme::DarkGray,
+        };
+        if d.appearance.theme == Theme::WarmMoon {
+            crate::warm_moon::refresh();
+        }
+        s.accent_hex_edit =
+            rune::TextEdit::new(d.appearance.active_accent().unwrap_or_default().to_owned());
+    }
+}
+
+fn theme_index(theme: Theme) -> usize {
+    match theme {
+        Theme::System => 0,
+        Theme::Dark => 1,
+        Theme::Light => 2,
+        Theme::DarkGray => 3,
+        Theme::DarkLegacy => 4,
+        Theme::LightRose => 5,
+        Theme::WarmMoon => 6,
+    }
+}
+
+fn pick_backdrop_image(s: &mut AppState, tx: &mut Tx) {
+    let directory = s.home.clone();
+    let options = rune::FileDialogOptions {
+        title: t("settings.colors.background_image"),
+        directory,
+        ..Default::default()
+    }
+    .filter(
+        t("dialog.icon.filter"),
+        &["png", "jpg", "jpeg", "webp", "bmp", "gif", "tiff"],
+    );
+    tx.open_file(options, |s: &mut AppState, result, _tx| match result {
+        Ok(Some(path)) => {
+            if let Some(Panel::Settings { config: d, .. }) = &mut s.shell.overlays.preferences {
+                d.appearance.background_image = Some(path.to_string_lossy().into_owned());
+            }
+        }
+        Ok(None) => {}
+        Err(error) => s.push_toast(ToastLevel::Error, error.to_string()),
+    });
+}
+
+pub fn switch_tab(s: &mut AppState, next: SettingsTab) {
+    s.shell.overlays.window.choice.close();
+    if let Some(Panel::Settings { tab, .. }) = &mut s.shell.overlays.preferences {
+        *tab = next;
+    }
+}
+
+pub fn launch(s: &mut AppState, tx: &mut Tx, settings: bool) {
+    if s.shell.overlays.window.visible {
+        tx.focus_window("settings");
+        return;
+    }
+    open(s, settings);
+    if s.shell.overlays.preferences.is_none() {
+        return;
+    }
+    let window = rune_settings::Window::open(
+        s,
+        tx,
+        &t(if settings {
+            "app.settings"
+        } else {
+            "app.shortcuts"
+        }),
+        |s| &mut s.shell.overlays.window,
+        |s, _| {
+            s.shell.overlays.window = Default::default();
+            if s.saving.is_none() {
+                s.shell.overlays.preferences = None;
+            }
+        },
+        window_view,
+    );
+    if window.is_some() {
+        s.settings_window = window;
+    }
+}
+
+fn shortcuts_group(look: rune_settings::Look, title: &str) -> El {
+    let mut body = look.group(title).key("preferences/shortcuts").py(4.);
+    for (key, chord) in [
+        ("app.settings", "Ctrl+,"),
+        ("tabs.reopen", "Ctrl+Alt+W"),
+        ("panes.split", "F3"),
+        ("panes.focus_pane", "Alt+1..4"),
+        ("layouts.split_right", "Alt+Shift+→"),
+        ("layouts.split_down", "Alt+Shift+↓"),
+        ("layouts.close_pane", "Alt+Shift+W"),
+        ("layouts.preset.single", "Alt+Shift+U"),
+        ("layouts.preset.dual_vertical", "Alt+Shift+V"),
+        ("layouts.preset.dual_horizontal", "Alt+Shift+H"),
+        ("layouts.preset.three", "Alt+Shift+T"),
+        ("layouts.preset.quad", "Alt+Shift+C"),
+        ("preview.title", "F11"),
+        ("nav.reload", "F5"),
+        ("ops.open_terminal", "F4"),
+        ("ops.new_folder", "Ctrl+Shift+N"),
+        ("ops.new_file", "Ctrl+Alt+N"),
+        ("ops.rename", "F2"),
+        ("ops.undo", "Ctrl+Z"),
+        ("ops.redo", "Ctrl+Shift+Z"),
+        ("undo.title", "Ctrl+Alt+Z"),
+        ("ops.duplicate", "Ctrl+D"),
+        ("ops.copy_path", "Ctrl+Shift+C"),
+        ("drawer.add", "Ctrl+Alt+B"),
+        ("ops.trash", "Del"),
+        ("ops.delete", "Shift+Del"),
+        ("view.show_hidden", "Ctrl+H"),
+    ] {
+        body = body.child(rune_settings::shortcut(
+            txt(t(key), TYPE_BODY, look.text),
+            mono(chord, TYPE_MONO, look.muted),
+        ));
+    }
+    body
+}
+
+/// Interactive color wheel card (wheel + live preview swatch + vertically-centered hex input + reset).
+#[allow(clippy::too_many_arguments)]
+/// Updater state and options. Unlike the rest of the window these act at once:
+/// the updater keeps its own flags next to the executable, outside `config.toml`.
+/// `status` is `None` when this copy does not update itself.
+fn updates_group(
+    look: rune_settings::Look,
+    title: &str,
+    status: Option<rune_updater::Status>,
+    ready: Option<String>,
+    idle: bool,
+) -> El {
+    use rune_updater::{Action, Phase as Update};
+
+    let hint = |key: &str| {
+        rune_settings::field().py(8.).child(
+            txt(t(key), TYPE_SMALL, look.muted)
+                .key("settings-updates/hint")
+                .wrap()
+                .min_w(0.)
+                .grow(1.),
+        )
+    };
+    let group = look.group(title).key("preferences/updates").py(4.);
+    let Some(status) = status else {
+        return group.child(hint("settings.updates.unmanaged"));
+    };
+
+    let message = match (&ready, status.phase) {
+        (_, Update::Checking) => t("settings.updates.checking"),
+        (_, Update::Error) => t("settings.updates.error"),
+        (Some(version), _) => t_args("settings.updates.ready", &[("version", version.clone())]),
+        (None, Update::Current) => t("settings.updates.current"),
+        (None, _) => t("settings.updates.idle"),
+    };
+    let button = |key: &'static str, label: &str, enabled: bool| {
+        let button = look.button(label, false).key(key);
+        if enabled {
+            button
+        } else {
+            button
+                .disabled(true)
+                .focusable(false)
+                .opacity(theme::OPACITY_MUTED)
+        }
+    };
+    let checking = status.phase == Update::Checking;
+    let action = if ready.is_some() && !checking {
+        button(
+            "settings-updates/restart",
+            &t("settings.updates.restart"),
+            idle,
+        )
+        .on_press(|s: &mut AppState, tx: &mut Tx| {
+            // Checked again here: an operation may have started since the last frame.
+            if s.ops.is_empty() && rune_updater::restart() {
+                tx.quit();
+            }
+        })
+    } else {
+        button(
+            "settings-updates/check",
+            &t("settings.updates.check"),
+            !checking,
+        )
+        .on_press(move |_: &mut AppState| {
+            if !checking {
+                rune_updater::request(Action::Check);
+            }
+        })
+    };
+    let option = |key: &'static str, on: bool, change: Action| {
+        let title = t(key);
+        look.row(
+            &title,
+            rune_settings::toggle(&title, on, look)
+                .key(key)
+                .on_press(move |_: &mut AppState| rune_updater::request(change)),
+        )
+    };
+
+    group
+        .child(look.row(&message, action).py(6.))
+        .child(rune_settings::divider(look.border))
+        .child(option(
+            "settings.updates.automatic",
+            status.automatic,
+            Action::Automatic(!status.automatic),
+        ))
+        .child(rune_settings::divider(look.border))
+        .child(option(
+            "settings.updates.on_quit",
+            status.on_quit,
+            Action::OnQuit(!status.on_quit),
+        ))
+        .child(rune_settings::divider(look.border))
+        .child(hint("settings.updates.immediate"))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn color_wheel_card(
+    key_prefix: &'static str,
+    title: String,
+    current: Option<theme::Color>,
+    fallback: theme::Color,
+    edit_value: &rune::TextEdit,
+    placeholder: &'static str,
+    dark_tint: bool,
+    p: &theme::Palette,
+    on_pick: impl Fn(&mut AppState, theme::Color) + Copy + 'static,
+    on_reset: impl Fn(&mut AppState) + 'static,
+    edit_accessor: fn(&mut AppState) -> &mut rune::TextEdit,
+    on_submit_hex: fn(&mut AppState, &mut Tx),
+) -> El {
+    const WHEEL_PX: f32 = 128.0;
+    let shown = current.unwrap_or(fallback);
+    let (rx, ry) = wheel_point_for_color(shown, WHEEL_PX);
+
+    let wheel = el()
+        .key(format!("{key_prefix}/wheel"))
+        .size(WHEEL_PX, WHEEL_PX)
+        .radius(theme::RADIUS_PILL)
+        .pixels_fit(color_wheel_pixels(), SurfaceFit::Fit)
+        .on_drag(move |s: &mut AppState, d, _tx| {
+            if matches!(d.phase, Phase::Down | Phase::Move) {
+                let picked = color_from_wheel_point(d.x, d.y, WHEEL_PX, dark_tint);
+                on_pick(s, picked);
+            }
+        })
+        .child(
+            el().key(format!("{key_prefix}/reticle"))
+                .pin(Some(rx - 7.0), Some(ry - 7.0), None, None)
+                .size(14.0, 14.0)
+                .radius(theme::RADIUS_PILL)
+                .fill(shown.ink())
+                .border(2.0, rune::Color::WHITE)
+                .a11y_hidden(),
+        );
+
+    let hex_field = row()
+        .w(98.0)
+        .h(28.0)
+        .px(8.0)
+        .center_y()
+        .radius(theme::RADIUS_SM)
+        .fill(p.surface_inset.ink())
+        .border(1.0, p.border.ink())
+        .child(
+            rune::text_input(edit_value, TYPE_MONO.rune())
+                .key(format!("{key_prefix}/hex"))
+                .label(title.clone())
+                .single_line()
+                .w_full()
+                .h(18.0)
+                .pt(1.0)
+                .color(p.text_primary.ink())
+                .placeholder(placeholder, p.text_muted.ink())
+                .on_edit(edit_accessor)
+                .on_input_change(move |s: &mut AppState, _| {
+                    let raw = edit_accessor(s).text.trim();
+                    if raw.trim_start_matches('#').len() == 6
+                        && let Some(parsed) = theme::Color::parse_hex(raw)
+                    {
+                        on_pick(s, parsed);
+                    }
+                })
+                .on_submit(on_submit_hex),
+        );
+
+    let preview_dot = el()
+        .size(22.0, 22.0)
+        .radius(theme::RADIUS_PILL)
+        .fill(shown.ink())
+        .border(1.5, p.border_strong.ink())
+        .a11y_hidden();
+
+    let mut input_row = row()
+        .gap(8.0)
+        .center_y()
+        .child(preview_dot)
+        .child(hex_field);
+
+    if current.is_some() {
+        input_row = input_row.child(
+            row()
+                .key(format!("{key_prefix}/clear"))
+                .size(28.0, 28.0)
+                .center()
+                .radius(theme::RADIUS_SM)
+                .fill(p.surface_hover.ink())
+                .hover_fill(p.surface_active.ink())
+                .border(1.0, p.border_subtle.ink())
+                .focusable(true)
+                .role("button")
+                .label(t("settings.colors.clear"))
+                .help(t("settings.colors.clear"))
+                .on_press(on_reset)
+                .child(super::glyph(&icons::CLOSE, 12.0, p.text_secondary.ink())),
+        );
+    }
+
+    let controls = col()
+        .gap(8.0)
+        .grow(1.0)
+        .child(txt(title, TYPE_BODY_MEDIUM, p.text_primary.ink()))
+        .child(input_row);
+
+    row()
+        .w_full()
+        .padding(14.0)
+        .gap(16.0)
+        .center_y()
+        .child(wheel)
+        .child(controls)
+}
+
+/// Interactive HSV color wheel card for overlays whose `TextEdit` lives inside an `Option`.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn color_wheel_card_opt(
+    key_prefix: &'static str,
+    title: String,
+    current: Option<theme::Color>,
+    fallback: theme::Color,
+    edit_value: &rune::TextEdit,
+    placeholder: &'static str,
+    dark_tint: bool,
+    p: &theme::Palette,
+    on_pick: impl Fn(&mut AppState, theme::Color) + Copy + 'static,
+    on_reset: impl Fn(&mut AppState) + 'static,
+    edit_accessor: fn(&mut AppState) -> Option<&mut rune::TextEdit>,
+    on_submit_hex: fn(&mut AppState, &mut Tx),
+) -> El {
+    const WHEEL_PX: f32 = 128.0;
+    let shown = current.unwrap_or(fallback);
+    let (rx, ry) = wheel_point_for_color(shown, WHEEL_PX);
+
+    let wheel = el()
+        .key(format!("{key_prefix}/wheel"))
+        .size(WHEEL_PX, WHEEL_PX)
+        .radius(theme::RADIUS_PILL)
+        .pixels_fit(color_wheel_pixels(), SurfaceFit::Fit)
+        .on_drag(move |s: &mut AppState, d, _tx| {
+            if matches!(d.phase, Phase::Down | Phase::Move) {
+                let picked = color_from_wheel_point(d.x, d.y, WHEEL_PX, dark_tint);
+                on_pick(s, picked);
+            }
+        })
+        .child(
+            el().key(format!("{key_prefix}/reticle"))
+                .pin(Some(rx - 7.0), Some(ry - 7.0), None, None)
+                .size(14.0, 14.0)
+                .radius(theme::RADIUS_PILL)
+                .fill(shown.ink())
+                .border(2.0, rune::Color::WHITE)
+                .a11y_hidden(),
+        );
+
+    let hex_field = row()
+        .w(98.0)
+        .h(28.0)
+        .px(8.0)
+        .center_y()
+        .radius(theme::RADIUS_SM)
+        .fill(p.surface_inset.ink())
+        .border(1.0, p.border.ink())
+        .child(
+            rune::text_input(edit_value, TYPE_MONO.rune())
+                .key(format!("{key_prefix}/hex"))
+                .label(title.clone())
+                .single_line()
+                .w_full()
+                .h(18.0)
+                .pt(1.0)
+                .color(p.text_primary.ink())
+                .placeholder(placeholder, p.text_muted.ink())
+                .on_edit_opt(edit_accessor)
+                .on_input_change(move |s: &mut AppState, _| {
+                    let parsed = edit_accessor(s).and_then(|edit| {
+                        let raw = edit.text.trim();
+                        (raw.trim_start_matches('#').len() == 6)
+                            .then(|| theme::Color::parse_hex(raw))
+                            .flatten()
+                    });
+                    if let Some(color) = parsed {
+                        on_pick(s, color);
+                    }
+                })
+                .on_submit(on_submit_hex),
+        );
+
+    let preview_dot = el()
+        .size(22.0, 22.0)
+        .radius(theme::RADIUS_PILL)
+        .fill(shown.ink())
+        .border(1.5, p.border_strong.ink())
+        .a11y_hidden();
+
+    let mut input_row = row()
+        .gap(8.0)
+        .center_y()
+        .child(preview_dot)
+        .child(hex_field);
+
+    if current.is_some() {
+        input_row = input_row.child(
+            row()
+                .key(format!("{key_prefix}/clear"))
+                .size(28.0, 28.0)
+                .center()
+                .radius(theme::RADIUS_SM)
+                .fill(p.surface_hover.ink())
+                .hover_fill(p.surface_active.ink())
+                .border(1.0, p.border_subtle.ink())
+                .focusable(true)
+                .role("button")
+                .label(t("settings.colors.clear"))
+                .help(t("settings.colors.clear"))
+                .on_press(on_reset)
+                .child(super::glyph(&icons::CLOSE, 12.0, p.text_secondary.ink())),
+        );
+    }
+
+    let controls = col()
+        .gap(8.0)
+        .grow(1.0)
+        .child(txt(title, TYPE_BODY_MEDIUM, p.text_primary.ink()))
+        .child(input_row);
+
+    row()
+        .w_full()
+        .padding(14.0)
+        .gap(16.0)
+        .center_y()
+        .child(wheel)
+        .child(controls)
+}
+
+pub(super) fn window_view(s: &AppState, cx: &mut rune::Cx<AppState>) -> El {
+    let a = s.appearance();
+    let p = a.palette();
+    let look = rune_settings::Look {
+        family: rune::Family::Sans,
+        background: p.surface.ink(),
+        surface: p.surface_overlay.ink(),
+        text: p.text_primary.ink(),
+        muted: p.text_secondary.ink(),
+        accent: p.accent.ink(),
+        border: p.border.ink(),
+    };
+    cx.caption_color(look.text);
+    let chrome = cx.chrome_insets();
+    let title = match &s.shell.overlays.preferences {
+        Some(Panel::Shortcuts) => t("app.shortcuts"),
+        _ => t("app.settings"),
+    };
+    rune_settings::wrap_titlebar::<AppState>(
+        look,
+        chrome,
+        rune_settings::show_controls(chrome, cx.is_full_screen()).then(|| cx.is_maximized()),
+        &title,
+        include_bytes!("../../../../../assets/icons/png/cajonera-64.png"),
+        view(s, a),
+    )
+}
+
+pub(super) fn view(s: &AppState, a: theme::Appearance) -> El {
+    let p = a.palette();
+    let look = rune_settings::Look {
+        family: rune::Family::Sans,
+        background: p.surface.ink(),
+        surface: p.surface_overlay.ink(),
+        text: p.text_primary.ink(),
+        muted: p.text_secondary.ink(),
+        accent: p.accent.ink(),
+        border: p.border.ink(),
+    };
+    let mut form =
+        rune_settings::Form::new(look, s.shell.overlays.window.choice, |s: &mut AppState| {
+            &mut s.shell.overlays.window.choice
+        });
+    let Some(panel) = &s.shell.overlays.preferences else {
+        return el();
+    };
+    let title = t("app.settings");
+    let close = |s: &mut AppState, tx: &mut Tx| {
+        s.shell.overlays.preferences = None;
+        if s.shell.overlays.window.visible {
+            tx.close_window()
+        } else {
+            super::keys::focus_file_view(s, tx)
+        }
+    };
+
+    let footer = rune_settings::version_label(
+        t_args(
+            "app.version",
+            &[("version", env!("CARGO_PKG_VERSION").to_owned())],
+        ),
+        look.muted,
+        rune::Family::Sans,
+    );
+
+    match panel {
+        Panel::Shortcuts => {
+            let section = t("app.shortcuts");
+            let body = shortcuts_group(look, &section);
+            let content = col()
+                .min_h(0.)
+                .grow(1.)
+                .scroll(rune::ScrollSpec::default())
+                .w_full()
+                .gap(14.)
+                .child(body);
+            let content = look.frame(
+                content,
+                look.bar("").child(
+                    look.button(&t("common.close"), true)
+                        .key("preferences/close")
+                        .on_press(close),
+                ),
+            );
+            form.finish(
+                look.single(
+                    &title,
+                    rune_settings::Section::Shortcuts,
+                    &section,
+                    footer,
+                    content,
+                )
+                .on_escape(close),
+            )
+        }
+        Panel::Saving(_) => {
+            let section = t("settings.tab.general");
+            let body = look
+                .group(&section)
+                .key("preferences/saving")
+                .py(4.)
+                .child(txt(t("common.loading"), TYPE_BODY, p.text_primary.ink()));
+            let content = col()
+                .min_h(0.)
+                .grow(1.)
+                .scroll(rune::ScrollSpec::default())
+                .w_full()
+                .gap(14.)
+                .child(body);
+            let content = look.frame(
+                content,
+                look.bar("").child(
+                    look.button(&t("common.close"), true)
+                        .key("preferences/close")
+                        .on_press(close),
+                ),
+            );
+            form.finish(
+                look.single(
+                    &title,
+                    rune_settings::Section::General,
+                    &section,
+                    footer,
+                    content,
+                )
+                .on_escape(close),
+            )
+        }
+        Panel::Settings { config: c, tab } => {
+            let active_tab = *tab;
+            let section_title = match active_tab {
+                SettingsTab::General => t("settings.tab.general"),
+                SettingsTab::Colors => t("settings.tab.appearance"),
+                SettingsTab::Files => t("settings.tab.files"),
+                SettingsTab::Shortcuts => t("app.shortcuts"),
+                SettingsTab::Updates => t("settings.tab.updates"),
+            };
+
+            let body = match active_tab {
+                SettingsTab::General => {
+                    // The label already reads in the language being picked.
+                    let picked = i18n::Locale::from_tag(c.general.language.name())
+                        .unwrap_or(i18n::DEFAULT_LOCALE);
+                    let lang_label = i18n::t_in(picked, "settings.language");
+                    let lang_select = form.select(
+                        "settings-language",
+                        &lang_label,
+                        &i18n::SUPPORTED_LOCALES.map(i18n::Locale::endonym),
+                        i18n::SUPPORTED_LOCALES
+                            .iter()
+                            .position(|locale| *locale == picked)
+                            .unwrap_or_default(),
+                        pick_language,
+                    );
+                    let theme_title = t("settings.theme");
+                    let theme_select = form.select(
+                        "settings-theme",
+                        &theme_title,
+                        &[
+                            &t("settings.theme.system"),
+                            &t("settings.theme.dark"),
+                            &t("settings.theme.light"),
+                            &t("settings.theme.dark_gray"),
+                            &t("settings.theme.dark_legacy"),
+                            &t("settings.theme.light_rose"),
+                            &t("settings.theme.warm_moon"),
+                        ],
+                        theme_index(c.appearance.theme),
+                        pick_theme_choice,
+                    );
+                    look.group(&section_title)
+                        .key("preferences/general")
+                        .py(4.)
+                        .child(look.row(&lang_label, lang_select))
+                        .child(rune_settings::divider(look.border))
+                        .child(look.row(&theme_title, theme_select))
+                }
+                SettingsTab::Colors => {
+                    let theme_title = t("settings.theme");
+                    let theme_select = form.select(
+                        "settings-theme",
+                        &theme_title,
+                        &[
+                            &t("settings.theme.system"),
+                            &t("settings.theme.dark"),
+                            &t("settings.theme.light"),
+                            &t("settings.theme.dark_gray"),
+                            &t("settings.theme.dark_legacy"),
+                            &t("settings.theme.light_rose"),
+                            &t("settings.theme.warm_moon"),
+                        ],
+                        theme_index(c.appearance.theme),
+                        pick_theme_choice,
+                    );
+
+                    let current_accent = c
+                        .appearance
+                        .active_accent()
+                        .and_then(theme::Color::parse_hex);
+                    let accent_wheel = color_wheel_card(
+                        "settings.accent",
+                        t("settings.colors.accent"),
+                        current_accent,
+                        p.accent,
+                        &s.accent_hex_edit,
+                        match a {
+                            theme::Appearance::LightRose => "#D70082",
+                            theme::Appearance::Light => "#5542BA",
+                            theme::Appearance::WarmMoon => "#C4A7E7",
+                            _ => "#B9A5FF",
+                        },
+                        false,
+                        &p,
+                        |s, color| {
+                            let hex = color.to_hex_rgb();
+                            s.accent_hex_edit = rune::TextEdit::new(hex.clone());
+                            if let Some(Panel::Settings { config: d, .. }) =
+                                &mut s.shell.overlays.preferences
+                            {
+                                d.appearance.set_active_accent(Some(hex));
+                            }
+                        },
+                        |s| {
+                            s.accent_hex_edit = rune::TextEdit::new(String::new());
+                            if let Some(Panel::Settings { config: d, .. }) =
+                                &mut s.shell.overlays.preferences
+                            {
+                                d.appearance.set_active_accent(None);
+                            }
+                        },
+                        |s| &mut s.accent_hex_edit,
+                        |s, _| {
+                            let raw = s.accent_hex_edit.text.trim().to_owned();
+                            if raw.is_empty() {
+                                if let Some(Panel::Settings { config: d, .. }) =
+                                    &mut s.shell.overlays.preferences
+                                {
+                                    d.appearance.set_active_accent(None);
+                                }
+                            } else if let Some(parsed) = theme::Color::parse_hex(&raw) {
+                                let hex = parsed.to_hex_rgb();
+                                s.accent_hex_edit = rune::TextEdit::new(hex.clone());
+                                if let Some(Panel::Settings { config: d, .. }) =
+                                    &mut s.shell.overlays.preferences
+                                {
+                                    d.appearance.set_active_accent(Some(hex));
+                                }
+                            }
+                        },
+                    );
+
+                    let current_tint = c
+                        .appearance
+                        .background_tint
+                        .as_deref()
+                        .and_then(theme::Color::parse_hex);
+                    let tint_wheel = color_wheel_card(
+                        "settings.tint",
+                        t("settings.colors.background_tint"),
+                        current_tint,
+                        p.bg,
+                        &s.tint_hex_edit,
+                        "#1E3A8A",
+                        true,
+                        &p,
+                        |s, color| {
+                            let hex = color.to_hex_rgb();
+                            s.tint_hex_edit = rune::TextEdit::new(hex.clone());
+                            if let Some(Panel::Settings { config: d, .. }) =
+                                &mut s.shell.overlays.preferences
+                            {
+                                d.appearance.background_tint = Some(hex);
+                            }
+                        },
+                        |s| {
+                            s.tint_hex_edit = rune::TextEdit::new(String::new());
+                            if let Some(Panel::Settings { config: d, .. }) =
+                                &mut s.shell.overlays.preferences
+                            {
+                                d.appearance.background_tint = None;
+                            }
+                        },
+                        |s| &mut s.tint_hex_edit,
+                        |s, _| {
+                            let raw = s.tint_hex_edit.text.trim().to_owned();
+                            if raw.is_empty() {
+                                if let Some(Panel::Settings { config: d, .. }) =
+                                    &mut s.shell.overlays.preferences
+                                {
+                                    d.appearance.background_tint = None;
+                                }
+                            } else if let Some(parsed) = theme::Color::parse_hex(&raw) {
+                                let hex = parsed.to_hex_rgb();
+                                s.tint_hex_edit = rune::TextEdit::new(hex.clone());
+                                if let Some(Panel::Settings { config: d, .. }) =
+                                    &mut s.shell.overlays.preferences
+                                {
+                                    d.appearance.background_tint = Some(hex);
+                                }
+                            }
+                        },
+                    );
+
+                    let backdrop_label = c
+                        .appearance
+                        .background_image
+                        .as_deref()
+                        .and_then(|raw| std::path::Path::new(raw).file_name())
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_else(|| t("settings.colors.none"));
+                    let has_backdrop = c.appearance.background_image.is_some();
+                    let mut backdrop_controls = row()
+                        .gap(10.0)
+                        .center_y()
+                        .child(
+                            txt(backdrop_label, TYPE_SMALL, p.text_secondary.ink())
+                                .max_w(160.0)
+                                .truncate(),
+                        )
+                        .child(
+                            look.button(&t("settings.colors.choose_image"), false)
+                                .h(28.0)
+                                .key("settings.backdrop.choose")
+                                .on_press(pick_backdrop_image),
+                        );
+                    if has_backdrop {
+                        backdrop_controls = backdrop_controls.child(
+                            look.button(&t("settings.colors.clear"), false)
+                                .h(28.0)
+                                .key("settings.backdrop.clear")
+                                .on_press(|s: &mut AppState| {
+                                    if let Some(Panel::Settings { config: d, .. }) =
+                                        &mut s.shell.overlays.preferences
+                                    {
+                                        d.appearance.background_image = None;
+                                    }
+                                }),
+                        );
+                    }
+
+                    let opacity = c.appearance.opacity;
+                    let opacity_title = t("settings.colors.opacity");
+                    let percent = format!("{opacity}%");
+                    let kit = rune_kit::Kit::from_palette(rune_kit::PaletteSeed {
+                        bg: p.surface_overlay.with_alpha(255).to_rune(),
+                        fg: p.text_primary.to_rune(),
+                        accent: p.accent.to_rune(),
+                    });
+                    let opacity_slider =
+                        rune_kit::Slider::new("settings.opacity", f32::from(opacity))
+                            .range(f32::from(OPACITY_MIN)..=f32::from(OPACITY_MAX))
+                            .step(1.0)
+                            .label(opacity_title.clone())
+                            .hide_label()
+                            .value_text(percent.clone())
+                            .on_change_tx(|s: &mut AppState, value, done, tx| {
+                                if let Some(Panel::Settings { config: d, .. }) =
+                                    &mut s.shell.overlays.preferences
+                                {
+                                    d.appearance.opacity = value.round() as u8;
+                                }
+                                // Windows rebuilds the window to change its transparency,
+                                // which would break a drag in progress.
+                                s.opacity_dragging = !done;
+                                s.sync_window_transparency();
+                                tx.request_poll();
+                            })
+                            .build(&kit);
+                    let opacity_controls = row()
+                        .gap(10.0)
+                        .center_y()
+                        .child(opacity_slider)
+                        .child(txt(percent, TYPE_SMALL, p.text_secondary.ink()).min_w(36.0));
+
+                    col()
+                        .key("preferences/colors")
+                        .w_full()
+                        .gap(12.0)
+                        .child(
+                            look.group(&t("settings.theme"))
+                                .py(4.)
+                                .child(look.row(&theme_title, theme_select))
+                                .child(rune_settings::divider(look.border))
+                                // Taller than a plain row: the buttons need air around them.
+                                .child(
+                                    look.row(
+                                        &t("settings.colors.background_image"),
+                                        backdrop_controls,
+                                    )
+                                    .py(8.0),
+                                ),
+                        )
+                        .child(
+                            look.group(&t("settings.colors.title"))
+                                .py(4.)
+                                .child(accent_wheel)
+                                .child(rune_settings::divider(look.border))
+                                .child(tint_wheel)
+                                .child(rune_settings::divider(look.border))
+                                .child(look.row(&opacity_title, opacity_controls)),
+                        )
+                }
+                SettingsTab::Files => {
+                    let folder_sizes_title = t("settings.folder_sizes");
+                    let sizes = form.select(
+                        "settings-folder-sizes",
+                        &folder_sizes_title,
+                        &[&t("sizes.off"), &t("sizes.manual"), &t("sizes.smart")],
+                        c.appearance.folder_sizes as usize,
+                        |s, i| {
+                            if let Some(Panel::Settings { config: d, .. }) =
+                                &mut s.shell.overlays.preferences
+                            {
+                                d.appearance.folder_sizes =
+                                    cajonera_core::config::FolderSizes::ALL[i];
+                            }
+                        },
+                    );
+                    let option = |key: &'static str, value: bool, change: fn(&mut Config)| {
+                        let title = t(key);
+                        look.row(
+                            &title,
+                            rune_settings::toggle(&title, value, look)
+                                .key(key)
+                                .on_press(move |s: &mut AppState| {
+                                    if let Some(Panel::Settings { config: d, .. }) =
+                                        &mut s.shell.overlays.preferences
+                                    {
+                                        change(d)
+                                    }
+                                }),
+                        )
+                    };
+                    let density_title = t("settings.file_density");
+                    let density = form.select(
+                        "settings-file-density",
+                        &density_title,
+                        &[
+                            &t("sidebar.density.compact"),
+                            &t("sidebar.density.normal"),
+                            &t("settings.file_density.spacious"),
+                        ],
+                        c.appearance.file_density as usize,
+                        |s, i| {
+                            if let Some(Panel::Settings { config, .. }) =
+                                &mut s.shell.overlays.preferences
+                            {
+                                config.appearance.file_density =
+                                    cajonera_core::config::FileDensity::ALL[i];
+                            }
+                        },
+                    );
+                    let icon_size = c.appearance.icon_size;
+                    let mut decrease = look
+                        .step("−")
+                        .on_press(|s: &mut AppState| {
+                            if let Some(Panel::Settings { config: c, .. }) =
+                                &mut s.shell.overlays.preferences
+                            {
+                                c.appearance.icon_size = icon_size_down(c.appearance.icon_size);
+                            }
+                        })
+                        .key("settings.icon_size.decrease");
+                    if icon_size <= ICON_SIZE_MIN {
+                        decrease = decrease
+                            .disabled(true)
+                            .focusable(false)
+                            .opacity(theme::OPACITY_MUTED);
+                    }
+                    let mut increase = look
+                        .step("+")
+                        .on_press(|s: &mut AppState| {
+                            if let Some(Panel::Settings { config: c, .. }) =
+                                &mut s.shell.overlays.preferences
+                            {
+                                c.appearance.icon_size = icon_size_up(c.appearance.icon_size);
+                            }
+                        })
+                        .key("settings.icon_size.increase");
+                    if icon_size >= ICON_SIZE_MAX {
+                        increase = increase
+                            .disabled(true)
+                            .focusable(false)
+                            .opacity(theme::OPACITY_MUTED);
+                    }
+                    let icon_size_row = rune_settings::field()
+                        .child(
+                            txt(t("settings.icon_size"), TYPE_BODY, p.text_primary.ink())
+                                .grow(1.0)
+                                .truncate(),
+                        )
+                        .child(decrease)
+                        .child(mono(format!("{icon_size} px"), TYPE_MONO, look.text))
+                        .child(increase);
+
+                    look.group(&section_title)
+                        .key("preferences/files")
+                        .py(4.)
+                        .child(icon_size_row)
+                        .child(rune_settings::divider(look.border))
+                        .child(look.row(&density_title, density))
+                        .child(rune_settings::divider(look.border))
+                        .child(look.row(&folder_sizes_title, sizes))
+                        .child(rune_settings::divider(look.border))
+                        .child(option(
+                            "settings.show_hidden",
+                            c.appearance.show_hidden,
+                            |c| c.appearance.show_hidden = !c.appearance.show_hidden,
+                        ))
+                        .child(rune_settings::divider(look.border))
+                        .child(option(
+                            "settings.search_recursive",
+                            c.search.recursive_default,
+                            |c| c.search.recursive_default = !c.search.recursive_default,
+                        ))
+                }
+                SettingsTab::Shortcuts => shortcuts_group(look, &section_title),
+                SettingsTab::Updates => updates_group(
+                    look,
+                    &section_title,
+                    rune_updater::status(),
+                    rune_updater::ready().map(|version| version.to_string()),
+                    s.ops.is_empty(),
+                ),
+            };
+
+            let scroll_body = col()
+                .min_h(0.)
+                .grow(1.)
+                .scroll(rune::ScrollSpec::default())
+                .w_full()
+                .gap(14.)
+                .child(body);
+            let framed = look.confirm_labeled(
+                scroll_body,
+                [&t("common.cancel"), &t("common.ok")],
+                "preferences/close",
+                "preferences/save",
+                close,
+                save,
+            );
+
+            let nav = col()
+                .w_full()
+                .px(8.)
+                .gap(2.)
+                .child(
+                    look.nav_item(
+                        rune_settings::Section::General,
+                        &t("settings.tab.general"),
+                        active_tab == SettingsTab::General,
+                    )
+                    .key("settings-tab/general")
+                    .on_press(|s: &mut AppState| switch_tab(s, SettingsTab::General)),
+                )
+                .child(
+                    look.nav_item(
+                        rune_settings::Section::Appearance,
+                        &t("settings.tab.appearance"),
+                        active_tab == SettingsTab::Colors,
+                    )
+                    .key("settings-tab/colors")
+                    .on_press(|s: &mut AppState| switch_tab(s, SettingsTab::Colors)),
+                )
+                .child(
+                    look.nav_item(
+                        rune_settings::Section::Files,
+                        &t("settings.tab.files"),
+                        active_tab == SettingsTab::Files,
+                    )
+                    .key("settings-tab/files")
+                    .on_press(|s: &mut AppState| switch_tab(s, SettingsTab::Files)),
+                )
+                .child(
+                    look.nav_item(
+                        rune_settings::Section::Shortcuts,
+                        &t("app.shortcuts"),
+                        active_tab == SettingsTab::Shortcuts,
+                    )
+                    .key("settings-tab/shortcuts")
+                    .on_press(|s: &mut AppState| switch_tab(s, SettingsTab::Shortcuts)),
+                )
+                .child(
+                    look.nav_item(
+                        rune_settings::Section::Updates,
+                        &t("settings.tab.updates"),
+                        active_tab == SettingsTab::Updates,
+                    )
+                    .key("settings-tab/updates")
+                    .on_press(|s: &mut AppState| switch_tab(s, SettingsTab::Updates)),
+                );
+
+            let side = look
+                .side(&title)
+                .child(nav)
+                .child(el().grow(1.).min_h(0.))
+                .child(footer);
+
+            let main_col = rune_settings::content()
+                .w(0.)
+                .child(
+                    rune::text(section_title)
+                        .font(rune_settings::TITLE.family(look.family))
+                        .color(look.text),
+                )
+                .child(framed);
+
+            form.finish(
+                rune_settings::layout(side, main_col, look.border)
+                    .fill(look.background)
+                    .on_escape(close),
+            )
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rune::Env;
+
+    type Shown = (Option<rune_updater::Status>, Option<&'static str>, bool);
+
+    thread_local! {
+        // Rune takes the view as a plain function, so the arguments travel here.
+        static SHOWN: std::cell::Cell<Shown> = const { std::cell::Cell::new((None, None, true)) };
+    }
+
+    fn updates(
+        phase: rune_updater::Phase,
+        ready: Option<&'static str>,
+        idle: bool,
+    ) -> rune::Runtime<AppState> {
+        let status = rune_updater::Status {
+            automatic: true,
+            on_quit: false,
+            phase,
+        };
+        updates_runtime(Some(status), ready, idle)
+    }
+
+    fn updates_runtime(
+        status: Option<rune_updater::Status>,
+        ready: Option<&'static str>,
+        idle: bool,
+    ) -> rune::Runtime<AppState> {
+        SHOWN.set((status, ready, idle));
+        let size = (580., 420.);
+        let mut rt = rune::App::new(rune::AppSpec::new(
+            "Cajonera",
+            size,
+            AppState::default,
+            |_, _| {
+                let look = rune_settings::Look {
+                    family: rune::Family::Sans,
+                    background: rune::Color::BLACK,
+                    surface: rune::Color::BLACK,
+                    text: rune::Color::WHITE,
+                    muted: rune::Color::WHITE,
+                    accent: rune::Color::WHITE,
+                    border: rune::Color::WHITE,
+                };
+                let (status, ready, idle) = SHOWN.get();
+                updates_group(look, "Updates", status, ready.map(str::to_owned), idle)
+            },
+        ))
+        .headless_runtime(size, Env::new(true, 1.));
+        let _ = rt.frame(0.0);
+        rt
+    }
+
+    #[test]
+    fn a_copy_that_cannot_update_itself_explains_it_and_offers_no_actions() {
+        let rt = updates_runtime(None, None, true);
+        assert!(rt.find("settings-updates/hint").is_some());
+        for key in [
+            "settings-updates/check",
+            "settings-updates/restart",
+            "settings.updates.automatic",
+            "settings.updates.on_quit",
+        ] {
+            assert!(rt.find(key).is_none(), "{key} must not show");
+        }
+    }
+
+    #[test]
+    fn a_managed_copy_can_check_and_change_both_options() {
+        use rune_updater::Phase as Update;
+        for phase in [
+            Update::Idle,
+            Update::Checking,
+            Update::Current,
+            Update::Error,
+        ] {
+            let rt = updates(phase, None, true);
+            assert!(rt.find("settings-updates/check").is_some(), "{phase:?}");
+            assert!(rt.find("settings-updates/restart").is_none(), "{phase:?}");
+            assert!(rt.find("settings.updates.automatic").is_some());
+            assert!(rt.find("settings.updates.on_quit").is_some());
+        }
+    }
+
+    #[test]
+    fn a_ready_version_offers_the_restart_instead_of_the_check() {
+        use rune_updater::Phase as Update;
+        // A failed attempt keeps the downloaded version available.
+        for phase in [Update::Ready, Update::Error] {
+            let rt = updates(phase, Some("9.9.9"), true);
+            assert!(rt.find("settings-updates/restart").is_some(), "{phase:?}");
+            assert!(rt.find("settings-updates/check").is_none(), "{phase:?}");
+        }
+    }
+
+    #[test]
+    fn running_operations_disable_the_restart() {
+        let mut rt = updates(rune_updater::Phase::Ready, Some("9.9.9"), false);
+        rt.update(|_, tx| tx.focus("settings-updates/restart", true));
+        let _ = rt.frame(0.0);
+        assert_ne!(rt.presented_focus_key(), Some("settings-updates/restart"));
+        let mut rt = updates(rune_updater::Phase::Ready, Some("9.9.9"), true);
+        rt.update(|_, tx| tx.focus("settings-updates/restart", true));
+        let _ = rt.frame(0.0);
+        assert_eq!(rt.presented_focus_key(), Some("settings-updates/restart"));
+    }
+
+    #[test]
+    fn icon_size_steppers_walk_the_presets() {
+        assert_eq!(icon_size_up(16), 24);
+        assert_eq!(icon_size_up(32), 48);
+        assert_eq!(icon_size_up(128), 192);
+        assert_eq!(icon_size_down(48), 32);
+        assert_eq!(icon_size_down(24), 16);
+    }
+
+    #[test]
+    fn icon_size_steppers_saturate_at_the_config_ends() {
+        assert_eq!(icon_size_up(256), 256);
+        assert_eq!(icon_size_up(999), 256);
+        assert_eq!(icon_size_down(16), 16);
+        assert_eq!(icon_size_down(0), 16);
+    }
+
+    #[test]
+    fn icon_size_steppers_snap_non_preset_values_to_the_nearest_preset() {
+        assert_eq!(icon_size_up(40), 48);
+        assert_eq!(icon_size_down(40), 32);
+        assert_eq!(icon_size_up(20), 24);
+        assert_eq!(icon_size_down(20), 16);
+        assert_eq!(icon_size_up(250), 256);
+        assert_eq!(icon_size_down(250), 192);
+    }
+}

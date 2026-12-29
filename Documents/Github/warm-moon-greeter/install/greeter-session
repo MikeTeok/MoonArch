@@ -1,0 +1,10 @@
+#!/bin/sh
+# Started directly by greetd while tty1 is still this process's controlling
+# terminal. Prepare the console (Rosé Pine Moon base palette, cleared screen,
+# hidden cursor) before sway takes over, so the hand-off to Hyprland never
+# flashes a black text console. Sway's `exec` detaches commands from the tty,
+# so the greeter itself cannot reliably do this once sway is running.
+if /usr/local/bin/warm-moon-greeter --prepare-console; then
+  export WARM_MOON_CONSOLE_READY=1
+fi
+exec sway -c /etc/greetd/sway-config

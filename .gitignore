@@ -1,0 +1,18 @@
+# Never commit secrets or machine-local runtime data
+service.json
+*.db
+*.db-*
+*.sqlite
+*.sqlite-*
+*.log
+*.cookie
+cookies.sqlite*
+key4.db
+logins.json
+
+# Build outputs and caches
+target/
+__pycache__/
+*.swp
+*~
+.DS_Store

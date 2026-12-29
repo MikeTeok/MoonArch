@@ -1,0 +1,16 @@
+theme = "rose-pine-moon.toml"
+# See the full configuration reference: https://rioterm.com/docs/config
+# Close windows immediately on SUPER + C instead of asking y/n
+confirm-before-quit = false
+# Outer padding around the terminal content: [top, right, bottom, left]
+# (or [vertical, horizontal], or [all]). Top-level, before any [section].
+margin = [12, 12, 12, 12]
+
+[window]
+opacity = 0.7   # 0.0–1.0, for translucent background
+blur = false      # ask Hyprland to blur behind the window
+decorations = "Disabled"
+
+[navigation]
+# Hide the tab/title strip (and its reserved top band) when only one tab is open.
+hide-if-single = true

@@ -1,0 +1,57 @@
+{
+  "crabshell::launches": {
+    "app.liten.Gram": 1,
+    "cajonera": 3,
+    "rio": 4,
+    "wallpaper-picker": 1,
+    "zen": 14
+  },
+  "warm-moon preferences": {
+    "bar": {
+      "height": 33.0,
+      "horizontal_gap": 6.0,
+      "radius": 12.0,
+      "reserve": true,
+      "reserve_gap": 5.0,
+      "shadow": true,
+      "split": true,
+      "vertical_gap": 6.0
+    },
+    "dock": {
+      "bounce_time": 300.0,
+      "click_time": 300.0,
+      "edge_gap": 6.0,
+      "fade_time": 250.0,
+      "gap": 3.0,
+      "glow_time": 300.0,
+      "hide_time": 250.0,
+      "icon_size": 44.0,
+      "move_time": 450.0,
+      "radius": 20.0,
+      "zoom_amount": 20.0,
+      "zoom_time": 150.0
+    },
+    "icon_theme": "MacTahoe-dark",
+    "opacity": 60.0,
+    "palette": {
+      "accent": "#c4a7e7",
+      "active": "#ea9a97",
+      "base": "#232136",
+      "border": "#56526e",
+      "danger": "#eb6f92",
+      "highlight": "#f6c177",
+      "info": "#9ccfd8",
+      "muted": "#908caa",
+      "panel": "#2a273f",
+      "secondary": "#3e8fb0",
+      "text": "#e0def4"
+    },
+    "pinned": [
+      "app.liten.Gram",
+      "rio",
+      "zen",
+      "cajonera"
+    ]
+  },
+  "warm-moon wallpaper": "/home/miketeok/Pictures/pink-clouds.jpg"
+}

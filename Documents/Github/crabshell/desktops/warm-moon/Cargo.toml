@@ -1,0 +1,10 @@
+[package]
+name = "warm-moon"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+crabshell = "1.4.0"
+
+[workspace]

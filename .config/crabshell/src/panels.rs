@@ -1,0 +1,254 @@
+//! Popover panels that open from the bar, dock, launcher and IPC.
+
+use crate::config;
+use crate::state::{self, Panel, Shell};
+use crate::theme::*;
+use crate::{cc, launcher, music, session, settings};
+use crabshell::prelude::*;
+
+/// Gap between the bar and the panels hanging below it.
+const PANEL_GAP: i32 = 8;
+/// Side edge gap for right-anchored panels.
+pub const EDGE: i32 = 10;
+/// Gap left between the dock and panels above it.
+const DOCK_PANEL_GAP: i32 = 10;
+
+/// Where panels anchored under the bar start (bar bottom + panel gap).
+pub fn top() -> i32 {
+  let b = config::bar();
+  b.vertical_gap.round() as i32 + b.height.round() as i32 + PANEL_GAP
+}
+
+/// Where bottom panels (the launcher) end: dock height + screen gap + gap.
+pub fn bottom() -> i32 {
+  let m = config::dock_metrics();
+  let d = config::dock();
+  m.height.round() as i32 + d.edge_gap.clamp(0.0, 60.0).round() as i32 + DOCK_PANEL_GAP
+}
+
+/// Extra transparent room around every floating surface so its drop shadow
+/// can be drawn outside the rounded shape without being clipped into square
+/// corner patches by the rectangular layer surface.
+pub const PAD_TOP: u32 = 28;
+pub const PAD_BOTTOM: u32 = 30;
+pub const PAD_SIDE: u32 = 30;
+/// Right-anchored panels keep their right edge 10 px from the screen edge;
+/// the shadow can use that 10 px and is clipped by the screen beyond it.
+pub const PAD_RIGHT: u32 = 10;
+
+const FLUID: Easing = Easing::Bezier(0.05, 0.7, 0.1, 1.0);
+
+/// How panels leave. The exit eases in and out over a full-length beat:
+/// it lands at zero velocity exactly as it reaches the edge, so the
+/// panel's last visible sliver decelerates away instead of being cut
+/// off mid-flight when the window is freed at the end of the exit. (The
+/// previous short ease-in exit was still travelling fastest at the
+/// deadline, which read as a choppy snap.)
+const EXIT: Transition = Transition::new(250).easing(Easing::InOutCubic);
+
+pub const DROP: Reveal = Reveal::slide(Edge::Top)
+  .enter(Transition::new(240).easing(FLUID))
+  .exit(EXIT);
+pub const RISE: Reveal = Reveal::slide(Edge::Bottom)
+  .enter(Transition::new(260).easing(FLUID))
+  .exit(EXIT);
+
+type Build = fn(&Cx, &Output, Signal<bool>) -> PanelWindow;
+
+pub fn host(cx: &Cx) {
+  let sh = state::shell(cx);
+  // The calendar is not a popover: it expands out of the bar's date pill
+  // inside the bar's own window, driven by `calendar::controller` there.
+  let panels: [(Panel, Build, Reveal); 5] = [
+    (Panel::Launcher, launcher::panel, RISE),
+    (Panel::Control, cc::panel, DROP),
+    (Panel::Music, music::panel, DROP),
+    (Panel::Settings, settings::panel, DROP),
+    (Panel::Session, session::panel, DROP),
+  ];
+  for (which, build, reveal) in panels {
+    let open = sh.panel(which);
+    cx.popover(open, reveal, move |cx, output| build(cx, output, open));
+  }
+}
+
+/// A rounded blur region that follows a widget's measured rectangle, for
+/// `PanelWindow::blur` (ext-background-effect-v1, which respects rounded
+/// corners so no square blurred patch leaks out behind them).
+pub fn rounded_region(rect: Signal<Rect>, radius: f32) -> impl Fn() -> Option<Region> + 'static {
+  move || {
+    let r = rect.get();
+    (r.width > 0.0 && r.height > 0.0).then(|| {
+      Region::rect(
+        r.x.round() as i32,
+        r.y.round() as i32,
+        r.width.ceil() as u32,
+        r.height.ceil() as u32,
+      )
+      .radius(radius)
+    })
+  }
+}
+
+/// Combines several rounded rectangles into one blur/mask region.
+pub fn union_region(rects: &[Rect], radius: f32) -> Option<Region> {
+  let mut out: Option<Region> = None;
+  for r in rects {
+    if r.width <= 0.0 || r.height <= 0.0 {
+      continue;
+    }
+    let reg = Region::rect(
+      r.x.round() as i32,
+      r.y.round() as i32,
+      r.width.ceil() as u32,
+      r.height.ceil() as u32,
+    )
+    .radius(radius);
+    out = Some(match out {
+      Some(prev) => prev.union(reg),
+      None => reg,
+    });
+  }
+  out
+}
+
+/// Which way a panel slides while it reveals.
+#[derive(Clone, Copy)]
+pub enum Slide {
+  Top,
+  Bottom,
+}
+
+/// A rounded blur/pointer region that follows the panel's own reveal
+/// animation, so the frosted backdrop travels with the card instead of
+/// staying behind at its resting place while the panel slides in or out.
+pub fn sliding_region(
+  cx: &Cx,
+  open: Signal<bool>,
+  rect: Signal<Rect>,
+  slide: Slide,
+  reveal: Reveal,
+  radius: f32,
+) -> impl Fn() -> Option<Region> + 'static {
+  // Mirrors `PanelWindow::popover`'s own `shown` animation so the blur
+  // region lands exactly on the translated card.
+  let shown = cx.animate(
+    move || if open.get() && rect.with(|r| r.width > 0.0) { 1.0 } else { 0.0 },
+    move || if open.get_untracked() { reveal.enter } else { reveal.exit },
+  );
+  move || {
+    let r = rect.get();
+    if r.width <= 0.0 || r.height <= 0.0 {
+      return None;
+    }
+    let hidden = 1.0 - shown.get();
+    let body_h = r.height + (PAD_TOP + PAD_BOTTOM) as f32;
+    let dy = match slide {
+      Slide::Top => -hidden * body_h,
+      Slide::Bottom => hidden * body_h,
+    };
+    Some(
+      Region::rect(
+        r.x.round() as i32,
+        (r.y + dy).round() as i32,
+        r.width.ceil() as u32,
+        r.height.ceil() as u32,
+      )
+      .radius(radius),
+    )
+  }
+}
+
+/// Base settings for every panel window.
+pub fn base(output: &Output) -> PanelWindow {
+  PanelWindow::new(output)
+    .layer(Layer::Overlay)
+    .exclusive_zone(-1)
+    .fit_content(true)
+    .namespace("warm-moon-panel")
+    .style(move || Style::new().font(sans(14.0)).color(text()))
+}
+
+/// A panel hanging under the bar at the top right.
+pub fn top_right(output: &Output, content: impl Widget + 'static) -> PanelWindow {
+  base(output)
+    .anchors(Edge::Top | Edge::Right)
+    .margins(move || Margins::new(top(), EDGE, 0, 0))
+    .child(content)
+}
+
+/// A panel hanging under the bar centred on the monitor.
+pub fn top_center(output: &Output, content: impl Widget + 'static) -> PanelWindow {
+  base(output)
+    .anchors(Edge::Top)
+    .margins(move || Margins::new(top(), 0, 0, 0))
+    .child(content)
+}
+
+/// Centred panel under the bar, with padded room for its shadow, a rounded
+/// blur region and a pointer mask limited to the rounded card.
+pub fn top_center_blur(
+  cx: &Cx,
+  open: Signal<bool>,
+  output: &Output,
+  content: impl Widget + 'static,
+  rect: Signal<Rect>,
+  radius: f32,
+) -> PanelWindow {
+  base(output)
+    .anchors(Edge::Top | Edge::Left | Edge::Right)
+    .margins(move || Margins::new((top() - PAD_TOP as i32).max(0), 0, 0, 0))
+    .blur(sliding_region(cx, open, rect, Slide::Top, DROP, radius))
+    .mask(sliding_region(cx, open, rect, Slide::Top, DROP, radius))
+    .child(
+      Row::new()
+        .justify(Justify::Center)
+        .align(Align::Start)
+        .style(
+          Style::new()
+            .padding_top(PAD_TOP)
+            .padding_bottom(PAD_BOTTOM)
+            .padding_left(PAD_SIDE)
+            .padding_right(PAD_SIDE),
+        )
+        .child(content),
+    )
+}
+
+/// Top-right panel under the bar, with padded room for its shadow, a rounded
+/// blur region and a pointer mask limited to the rounded card.
+pub fn top_right_blur(
+  cx: &Cx,
+  open: Signal<bool>,
+  output: &Output,
+  content: impl Widget + 'static,
+  rect: Signal<Rect>,
+  radius: f32,
+) -> PanelWindow {
+  base(output)
+    .anchors(Edge::Top | Edge::Left | Edge::Right)
+    .margins(move || Margins::new((top() - PAD_TOP as i32).max(0), 0, 0, 0))
+    .blur(sliding_region(cx, open, rect, Slide::Top, DROP, radius))
+    .mask(sliding_region(cx, open, rect, Slide::Top, DROP, radius))
+    .child(
+      Row::new()
+        .justify(Justify::End)
+        .align(Align::Start)
+        .style(
+          Style::new()
+            .padding_top(PAD_TOP)
+            .padding_bottom(PAD_BOTTOM)
+            .padding_left(PAD_SIDE)
+            .padding_right(PAD_RIGHT),
+        )
+        .child(content),
+    )
+}
+
+pub fn close_all(cx: &Cx) {
+  state::shell(cx).close_all();
+}
+
+pub fn panel_is_open(sh: Shell, which: Panel) -> bool {
+  sh.panel(which).get_untracked()
+}

@@ -1,0 +1,55 @@
+layouts = []
+
+[appearance]
+file_density = "normal"
+folder_sizes = "smart"
+folders_first = true
+icon_size = 48
+opacity = 60
+show_hidden = false
+theme = "warm_moon"
+
+[favorites]
+paths = []
+
+[general]
+language = "en"
+session_restore = "last"
+
+[icon-overrides]
+
+[keymap.override]
+
+[navigation]
+terminal = "auto"
+
+[search]
+recursive_default = false
+
+[sidebar]
+initialized = true
+
+[sidebar.bookmarks]
+collapsed = true
+hidden = false
+
+[sidebar.devices]
+collapsed = true
+hidden = false
+
+[[sidebar.sections]]
+collapsed = false
+icon = "star"
+id = "favorites"
+name = "Favorites"
+paths = [
+    "/home/miketeok",
+    "/home/miketeok/Documents",
+    "/home/miketeok/Downloads",
+    "/home/miketeok/Pictures",
+]
+
+[views]
+default_mode = "details"
+default_sort = "name"
+default_sort_direction = "asc"

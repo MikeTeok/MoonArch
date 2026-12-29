@@ -1,0 +1,197 @@
+//! Shared state, IPC and the session actions.
+
+use crabshell::prelude::*;
+
+/// Default wallpaper, overridden by whatever the Wallpaper setting saves.
+pub const DEFAULT_WALL: &str = "/home/miketeok/Pictures/pink-clouds.jpg";
+
+/// Panels that open from the bar, dock, launcher or IPC, one at a time.
+#[derive(Clone, Copy)]
+pub enum Panel {
+  Launcher,
+  Control,
+  Calendar,
+  Music,
+  Settings,
+  Session,
+}
+
+/// Each panel's IPC name, in `Panel` order: `crabshell ipc launcher toggle`.
+pub const PANELS: [&str; 6] = [
+  "launcher",
+  "control",
+  "calendar",
+  "music",
+  "settings",
+  "session",
+];
+
+#[derive(Clone, Copy)]
+pub struct Shell {
+  pub panels: [Signal<bool>; 6],
+  /// The chosen wallpaper path, saved across restarts.
+  pub wall: Signal<String>,
+  /// Launcher search text, shared by every output.
+  pub query: Signal<String>,
+  /// Whether the session is locked.
+  pub locked: Signal<bool>,
+  /// Bumped to rebuild the dock ("Restart Dock").
+  pub dock_restart: Signal<u32>,
+  /// Selected page in the Settings panel.
+  pub settings_tab: Signal<usize>,
+}
+
+impl Shell {
+  pub fn panel(&self, which: Panel) -> Signal<bool> {
+    self.panels[which as usize]
+  }
+
+  pub fn close_all(&self) {
+    for open in self.panels {
+      open.set(false);
+    }
+  }
+
+  pub fn only(&self, which: Panel, open: bool) {
+    self.close_all();
+    self.panel(which).set(open);
+  }
+}
+
+pub fn shell(cx: &Cx) -> Shell {
+  *cx
+    .service::<Shell>()
+    .expect("the root closure provides Shell")
+}
+
+pub fn toggle(cx: &Cx, which: Panel) {
+  let sh = shell(cx);
+  let open = !sh.panel(which).get_untracked();
+  sh.only(which, open);
+}
+
+pub fn open(cx: &Cx, which: Panel) {
+  shell(cx).only(which, true);
+}
+
+/// Opens the Settings panel on `tab` (0 Apps, 1 Appearance, 2 Animation,
+/// 3 Bar, 4 Theme, 5 Icons, 6 Wallpaper).
+pub fn open_settings(cx: &Cx, tab: usize) {
+  let sh = shell(cx);
+  sh.settings_tab.set(tab);
+  sh.only(Panel::Settings, true);
+}
+
+/// Rebuilds the dock in place, as Restart Dock does.
+pub fn restart_dock(cx: &Cx) {
+  shell(cx).dock_restart.update(|n| *n = n.wrapping_add(1));
+}
+
+pub fn user() -> String {
+  std::env::var("USER").unwrap_or_else(|_| "user".into())
+}
+
+/// The default picture folder and every image in it, newest first.
+pub fn pictures() -> Vec<std::path::PathBuf> {
+  let dir = std::env::var_os("XDG_PICTURES_DIR")
+    .map(std::path::PathBuf::from)
+    .unwrap_or_else(|| {
+      let home = std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap_or_default();
+      home.join("Pictures")
+    });
+  let mut files: Vec<_> = std::fs::read_dir(&dir)
+    .map(|rd| {
+      rd.filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| {
+          p.extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| matches!(e.to_ascii_lowercase().as_str(), "png" | "jpg" | "jpeg" | "webp" | "gif" | "svg"))
+        })
+        .collect::<Vec<_>>()
+    })
+    .unwrap_or_default();
+  files.sort();
+  files
+}
+
+/// Registers the IPC commands the compositor keybinds call.
+pub fn ipc(cx: &Cx) {
+  let sh = shell(cx);
+  // Compatible with the maintainer's `shell` IPC names.
+  cx.ipc("shell", "launcher", move |args| {
+    match args.first().map(String::as_str).unwrap_or("apps") {
+      "apps" | "clip" | "" => {
+        let open = !sh.panel(Panel::Launcher).get_untracked();
+        sh.only(Panel::Launcher, open);
+        if !open {
+          sh.query.set(String::new());
+        }
+        Ok(String::new())
+      }
+      other => Err(format!("no launcher mode {other:?}")),
+    }
+  });
+  cx.ipc("shell", "toggle", move |args| {
+    let which = match args.first().map(String::as_str).unwrap_or("") {
+      "cc" | "control" => Panel::Control,
+      "dash" | "calendar" => Panel::Calendar,
+      "picker" | "wallpaper" => {
+        sh.settings_tab.set(6);
+        Panel::Settings
+      }
+      "settings" => Panel::Settings,
+      "music" | "media" => Panel::Music,
+      "session" | "notifs" => Panel::Session,
+      other => return Err(format!("no panel {other:?}")),
+    };
+    let open = !sh.panel(which).get_untracked();
+    sh.only(which, open);
+    Ok(String::new())
+  });
+  cx.ipc("shell", "close", move |_| {
+    sh.close_all();
+    Ok(String::new())
+  });
+  cx.ipc("drawers", "close", move |_| {
+    sh.close_all();
+    Ok(String::new())
+  });
+  cx.ipc("lock", "lock", move |_| {
+    sh.close_all();
+    sh.locked.set(true);
+    Ok(String::new())
+  });
+  // Settings has its own top-level alias.
+  cx.ipc("wallpaper", "open", move |_| {
+    sh.settings_tab.set(6);
+    sh.only(Panel::Settings, true);
+    Ok(String::new())
+  });
+
+
+}
+
+pub fn logout(cx: &Cx) {
+  shell(cx).close_all();
+  cx.hyprland().exit();
+}
+
+pub fn suspend(cx: &Cx) {
+  shell(cx).close_all();
+  cx.logind().suspend();
+}
+
+pub fn hibernate(cx: &Cx) {
+  shell(cx).close_all();
+  cx.logind().hibernate();
+}
+
+pub fn reboot(cx: &Cx) {
+  shell(cx).close_all();
+  cx.logind().reboot();
+}
+
+pub fn shutdown(cx: &Cx) {
+  shell(cx).close_all();
+  cx.logind().power_off();
+}

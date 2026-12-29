@@ -1,0 +1,3 @@
+swaybg_command -
+xwayland disable
+exec "/usr/local/bin/warm-moon-greeter; swaymsg exit"
