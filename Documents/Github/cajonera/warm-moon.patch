@@ -248,6 +248,21 @@ index 2acfdf3..7ccc8fe 100644
      );
  
      let mut form = rune_settings::Form::new(look, dialog.choice, |st: &mut AppState| {
+diff --git a/crates/cajonera/src/views/tabs.rs b/crates/cajonera/src/views/tabs.rs
+index f32ec30..0f72afb 100644
+--- a/crates/cajonera/src/views/tabs.rs
++++ b/crates/cajonera/src/views/tabs.rs
+@@ -459,7 +459,9 @@ fn tab_item(
+     }
+ 
+     if active {
+-        let active_bg = crate::theme::window_fill(p.bg).ink();
++        // Keep the active tab's overlapping body, square-bottom mask and curved
++        // feet solid: translucent fills would stack alpha and expose each shape.
++        let active_bg = p.bg.ink();
+         // Inverse corners meet the navigation surface outside the tab's hit box.
+         let foot = |icon, left, right| {
+             super::glyph(icon, TAB_FOOT, active_bg)
 diff --git a/docs/design.md b/docs/design.md
 index 55f0bd8..1028d52 100644
 --- a/docs/design.md

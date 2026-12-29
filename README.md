@@ -98,6 +98,8 @@ mapped to Cajonera's semantic tokens. `.config/cajonera/config.toml` selects
 `theme = "warm_moon"`, `opacity = 60`, and
 `navigation.terminal = "rio --working-dir %d"` (Cajonera's auto-detection doesn't
 include Rio and this build's Settings window doesn't expose the terminal field).
+The active tab and its curved feet stay solid (`p.bg`) even when window opacity is
+below 100, so the overlapping tab shapes don't stack translucent alpha.
 
 ### Rio, Gram, OpenCode
 
