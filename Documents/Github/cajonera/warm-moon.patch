@@ -219,6 +219,21 @@ index 3b34371..1782a60 100644
          Appearance::Light | Appearance::LightRose => p.surface_overlay,
      };
      let ball_d = ball_diameter(width, height);
+diff --git a/crates/cajonera/src/views/shell/overlays.rs b/crates/cajonera/src/views/shell/overlays.rs
+index 0d1b3cd..32dabf7 100644
+--- a/crates/cajonera/src/views/shell/overlays.rs
++++ b/crates/cajonera/src/views/shell/overlays.rs
+@@ -1442,6 +1442,10 @@ pub(super) fn menu_surface(
+         .border(1.0, p.border.ink())
+         .focusable(true)
+         .autofocus()
++        // The menu surface is only the focus container; individual rows draw focus.
++        // Without this, Rune's default focus ring paints inside the rounded corners and
++        // bleeds blue through the transparent native-popup surface.
++        .no_focus_ring()
+         .role("menu");
+     if let Some(title) = &menu.title {
+         m = m.child(
 diff --git a/crates/cajonera/src/views/shell/preferences.rs b/crates/cajonera/src/views/shell/preferences.rs
 index 112107a..f82614d 100644
 --- a/crates/cajonera/src/views/shell/preferences.rs
