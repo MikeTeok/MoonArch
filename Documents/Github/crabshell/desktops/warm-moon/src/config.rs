@@ -398,7 +398,7 @@ impl BarPreset {
       vertical_gap: 6.0,
       horizontal_gap: 6.0,
       reserve: true,
-      reserve_gap: 5.0,
+      reserve_gap: 0.0,
     };
     match self {
       BarPreset::Separated => separated,
