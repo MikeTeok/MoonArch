@@ -95,7 +95,9 @@ The `warm_moon` appearance theme reads
 `~/.local/state/warm-moon/state.json` (`warm-moon preferences.palette`) and polls it so
 palette edits in Warm Moon Settings reach Cajonera live. Warm Moon's eleven roles are
 mapped to Cajonera's semantic tokens. `.config/cajonera/config.toml` selects
-`theme = "warm_moon"` and `opacity = 60`.
+`theme = "warm_moon"`, `opacity = 60`, and
+`navigation.terminal = "rio --working-dir %d"` (Cajonera's auto-detection doesn't
+include Rio and this build's Settings window doesn't expose the terminal field).
 
 ### Rio, Gram, OpenCode
 

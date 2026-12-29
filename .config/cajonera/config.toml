@@ -21,7 +21,7 @@ session_restore = "last"
 [keymap.override]
 
 [navigation]
-terminal = "auto"
+terminal = "rio --working-dir %d"
 
 [search]
 recursive_default = false
@@ -30,10 +30,6 @@ recursive_default = false
 initialized = true
 
 [sidebar.bookmarks]
-collapsed = true
-hidden = false
-
-[sidebar.devices]
 collapsed = true
 hidden = false
 
