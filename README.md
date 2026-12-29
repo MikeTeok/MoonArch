@@ -102,10 +102,12 @@ state file has no number. `.config/cajonera/config.toml` selects
 `navigation.terminal = "rio --working-dir %d"` (Cajonera's auto-detection doesn't
 include Rio and this build's Settings window doesn't expose the terminal field).
 The active tab and its curved feet stay solid (`p.bg`) even when window opacity is
-below 100, so the overlapping tab shapes don't stack translucent alpha. The menu
-surface suppresses Rune's default focus ring because individual menu rows draw their
-own focus; this keeps a sharp blue ring from showing through the transparent corners
-of native popup menus.
+below 100, so the overlapping tab shapes don't stack translucent alpha. Tab
+activation uses Rune's instant changes and `Spring::NONE`, so the rounded body,
+square-bottom mask and feet swap together instead of springing or fading as separate
+shapes. The menu surface suppresses Rune's default focus ring because individual menu
+rows draw their own focus; this keeps a sharp blue ring from showing through the
+transparent corners of native popup menus.
 
 ### Rio, Gram, OpenCode
 

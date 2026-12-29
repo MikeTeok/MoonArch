@@ -321,6 +321,11 @@ fn tab_item(
             |context| format!("{} · {context}", tab.title),
         ))
         .a11y_selected(active)
+        // Tab activation must swap the whole background at once: the rounded body,
+        // square-bottom mask and feet are separate shapes, and letting Rune spring
+        // the fill or fade the shapes independently exposes the layers mid-switch.
+        .motion(rune::Spring::NONE)
+        .instant_changes()
         .hover_group()
         .focus_ring(2.0, 1.0, p.focus_ring.ink())
         .on_press({

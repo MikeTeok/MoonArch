@@ -358,10 +358,22 @@ index 2acfdf3..7ccc8fe 100644
  
      let mut form = rune_settings::Form::new(look, dialog.choice, |st: &mut AppState| {
 diff --git a/crates/cajonera/src/views/tabs.rs b/crates/cajonera/src/views/tabs.rs
-index f32ec30..0f72afb 100644
+index f32ec30..8e3bab2 100644
 --- a/crates/cajonera/src/views/tabs.rs
 +++ b/crates/cajonera/src/views/tabs.rs
-@@ -459,7 +459,9 @@ fn tab_item(
+@@ -321,6 +321,11 @@ fn tab_item(
+             |context| format!("{} · {context}", tab.title),
+         ))
+         .a11y_selected(active)
++        // Tab activation must swap the whole background at once: the rounded body,
++        // square-bottom mask and feet are separate shapes, and letting Rune spring
++        // the fill or fade the shapes independently exposes the layers mid-switch.
++        .motion(rune::Spring::NONE)
++        .instant_changes()
+         .hover_group()
+         .focus_ring(2.0, 1.0, p.focus_ring.ink())
+         .on_press({
+@@ -459,7 +464,9 @@ fn tab_item(
      }
  
      if active {
