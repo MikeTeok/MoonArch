@@ -14,7 +14,7 @@ paths = []
 
 [general]
 language = "en"
-session_restore = "last"
+session_restore = "home"
 
 [icon-overrides]
 
