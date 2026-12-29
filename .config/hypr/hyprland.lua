@@ -278,7 +278,7 @@ hl.bind(mainMod .. " + Q", hl.dsp.exec_cmd(terminal))
 local closeWindowBind = hl.bind(mainMod .. " + C", hl.dsp.window.close())
 -- closeWindowBind:set_enabled(false)
 hl.bind(mainMod .. " + M", hl.dsp.exec_cmd("command -v hyprshutdown >/dev/null 2>&1 && hyprshutdown || hyprctl dispatch 'hl.dsp.exit()'"))
-hl.bind(mainMod .. " + E", hl.dsp.exec_cmd(fileManager))
+hl.bind(mainMod .. " + E", hl.dsp.exec_cmd("/home/miketeok/.local/bin/cajonera"))
 hl.bind(mainMod .. " + V", hl.dsp.window.float({ action = "toggle" }))
 hl.bind(mainMod .. " + R", hl.dsp.exec_cmd("~/.cargo/bin/crabshell ipc shell launcher apps"))
 hl.bind(mainMod .. " + P", hl.dsp.window.pseudo())
@@ -432,3 +432,7 @@ if hl.plugin and hl.plugin.hyprbars then
         action = "hyprctl dispatch 'hl.dsp.window.fullscreen({ mode = \"maximized\", action = \"toggle\" })'",
     })
 end
+
+-- Keybindings added by hypr-keybind-manager
+hl.bind("SUPER + SHIFT + Right", hl.dsp.window.move({ workspace = "r+1" }))
+hl.bind("SUPER + SHIFT + Left", hl.dsp.window.move({ workspace = "r-1" }))

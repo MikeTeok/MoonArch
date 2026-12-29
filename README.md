@@ -23,7 +23,7 @@ intentionally excluded.
 
 | Repo path | What it is |
 | --- | --- |
-| `.config/hypr/hyprland.lua` | Hyprland bindings, blur, borders, hyprbars, autostart |
+| `.config/hypr/hyprland.lua` | Hyprland Lua config: Rosé Pine Moon colours, blur, borders, animations, hyprbars, autostart, workspace keybindings |
 | `.config/crabshell/` | Installed Warm Moon shell crate (`Cargo.toml`, `Cargo.lock`, `src/` incl. fonts) |
 | `Documents/Github/crabshell/desktops/warm-moon/` | Working repo copy of the Warm Moon crate (matches `.config/crabshell`) |
 | `.local/state/warm-moon/state.json` | Saved palette, opacity 60, icon theme, pins, bar/dock preferences, wallpaper |
@@ -46,6 +46,45 @@ intentionally excluded.
 | `.config/oh-my-posh/easy-term.omp.json` | Rosé Pine Moon Oh My Posh prompt |
 | `.config/mimeapps.list` | Default apps (Zen browser for web) |
 | `Pictures/pink-clouds.jpg` | Shared desktop, lock screen, and greeter wallpaper |
+
+### Hyprland workspaces and keybindings
+
+Hyprland 0.57.2 runs the Lua config at `.config/hypr/hyprland.lua`: Rosé Pine Moon
+colours (`#c4a7e7` active border, transparent inactive border, `#232136` background),
+5 px inner / 10 px outer gaps, 2 px borders, 12 px rounding, blur, animations, hyprbars
+buttons, `hyprpm reload -n` plus `~/.cargo/bin/crabshell run` on startup, and the
+Hyprland keybind-manager additions at the bottom of the file. `Super + E` opens Cajonera
+through its installed wrapper (`/home/miketeok/.local/bin/cajonera`) instead of the
+unused `fileManager = "dolphin"` placeholder.
+
+Workspace behaviour and the fixes made during this session:
+
+- Hyprland workspaces are **fixed numbered slots**, not a compact dynamic list.
+  `Super + 1..9, 0` focuses workspace IDs 1–10; `Super + Shift + 1..9, 0` moves the
+  focused window to that ID. Workspaces never renumber: windows on workspaces 1 and 4
+  stay on 1 and 4.
+- An empty, non-persistent workspace is destroyed when you leave it. That is why
+  `e+1` / `e-1` (`Super + scroll down/up`) only visits workspaces that still exist and
+  an unoccupied workspace seems to vanish until a window is placed in it.
+- `Super + Shift + Right/Left` are the bindings added by `hypr-keybind-manager`. They
+  use `r+1` / `r-1` to move the active window to the next/previous **numbered**
+  workspace on the current monitor, including empty/nonexistent slots, so the target
+  keeps a numeric ID and remains reachable with `Super + 1..0`.
+- Selector gotcha: `N+1` is not a valid Hyprland selector. Unrecognized strings become
+  **named** workspaces, so `workspace = "N+1"` created a workspace literally named
+  `N+1`; it has no numeric ID and cannot be focused with `Super + 1..0`. Check actual
+  workspace names with `hyprctl workspaces -j`.
+- Valid workspace selectors used here: `r+1` / `r-1` (numbered, current monitor,
+  including empty slots), `e+1` / `e-1` (existing workspaces, all monitors), and
+  `empty` / `emptyn` / `emptynm` (first/next empty workspace). Named workspaces must be
+  selected by name.
+- Keybind-manager edits are appended under
+  `-- Keybindings added by hypr-keybind-manager` in `hyprland.lua`; the iterative
+  snapshots in `~/.config/hypr/backups/` are machine-local history and are not part of
+  the dotfiles repo.
+- No `persistent = true` workspace rules are enabled, so empty workspaces still
+  disappear when left. If fixed always-present slots are wanted later, add
+  `hl.workspace_rule({ workspace = tostring(i), persistent = true })` for 1–10.
 
 ### GTK file picker theme
 
@@ -216,9 +255,10 @@ cp -a Documents/Github/cajonera/. ~/Documents/Github/cajonera/
 ```
 
 **Shell:** set Fish as login shell if desired (`chsh -s /usr/bin/fish`), install the Nerd
-Font used in Rio if needed, and restart the session/apps. Existing GTK apps (including
-browsers) must be restarted to reload the regenerated WarmMoon theme. `state.json`
-contains `/home/miketeok/...` absolute paths; `restore.sh` rewrites them to your `$HOME`.
+Font used in Rio if needed, and restart the session/apps. Run `hyprctl reload` (or log
+out and back in) after restoring `hyprland.lua`. Existing GTK apps (including browsers)
+must be restarted to reload the regenerated WarmMoon theme. `state.json` contains
+`/home/miketeok/...` absolute paths; `restore.sh` rewrites them to your `$HOME`.
 
 ---
 
