@@ -729,8 +729,8 @@ Config path: `~/.config/cajonera/config.toml` (Linux) / `%APPDATA%\cajonera\conf
 |---|---|---|---|
 | `general.language` | `en` \| `es` \| `fr` \| `de` \| `it` \| `pt-BR` \| `zh-CN` \| `zh-TW` \| `ja` \| `ko` | `en` | UI language (docs/i18n.md). |
 | `general.session_restore` | `last` \| `home` | `last` | Session restore mode. |
-| `appearance.theme` | `dark` \| `dark_gray` \| `dark_legacy` \| `light` \| `light_rose` \| `warm_moon` \| `system` | `dark` | Color scheme. `warm_moon` follows the live palette saved by Warm Moon (Crabshell) Settings. |
-| `appearance.opacity` | integer 40–100 | 100 | Window background opacity setting, eased so that small steps stay subtle (see design §10.4). Below 100 the desktop shows through the backgrounds; text, icons, thumbnails, menus and dialogs stay solid. A slider in Settings → Appearance previews it at once. Out-of-range numbers are clamped; other types fall back to 100. |
+| `appearance.theme` | `dark` \| `dark_gray` \| `dark_legacy` \| `light` \| `light_rose` \| `warm_moon` \| `system` | `dark` | Color scheme. `warm_moon` follows the live palette and background opacity saved by Warm Moon (Crabshell) Settings. |
+| `appearance.opacity` | integer 40–100 | 100 | Window background opacity setting, eased so that small steps stay subtle (see design §10.4). Below 100 the desktop shows through the backgrounds; text, icons, thumbnails, menus and dialogs stay solid. A slider in Settings → Appearance previews it at once; with `warm_moon` the slider mirrors Warm Moon's opacity read-only and this setting is the fallback when Warm Moon provides none. Out-of-range numbers are clamped; other types fall back to 100. |
 | `appearance.icon_size` | integer 16–256 | 48 | Icons view size. |
 | `appearance.show_hidden` | bool | false | Default hidden-file visibility. |
 | `appearance.folder_sizes` | `off` \| `manual` \| `smart` | `smart` | Folder size calculation in Details and List. |

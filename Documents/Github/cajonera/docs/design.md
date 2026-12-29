@@ -16,7 +16,7 @@ Units are **logical pixels at 96 DPI, scale factor 1x**, unless stated otherwise
 - Only tabs with repeated names show a second line. Use the shortest distinguishing parent suffix and number identical paths.
 - In the standard grid, the folder and file headers toggle their groups. Folded groups retain their counts. Properties offers independent color and badge choices for folders.
 - The location bar keeps the clickable path and free space on one surface. Click the free space or press Ctrl+L to edit. Hovering keeps keyboard focus unchanged.
-- Light uses the white surface palette shared with Light Rose, paired with the purple (`#5542BA`) accent by default or the user's custom accent. Light Rose preserves the raspberry (`#D70082`) accent preset. Light Rose and Dark Legacy each store an independent accent override. Dark Legacy shares the Dark base colors. Warm Moon maps the live eleven-colour palette from Warm Moon (Crabshell) Settings onto the semantic tokens and refreshes when that palette changes.
+- Light uses the white surface palette shared with Light Rose, paired with the purple (`#5542BA`) accent by default or the user's custom accent. Light Rose preserves the raspberry (`#D70082`) accent preset. Light Rose and Dark Legacy each store an independent accent override. Dark Legacy shares the Dark base colors. Warm Moon maps the live eleven-colour palette and shared background opacity from Warm Moon (Crabshell) Settings onto the semantic tokens and refreshes when either changes.
 
 These values supersede the corresponding v1 examples below.
 
@@ -1345,7 +1345,7 @@ Minimum 24x24 logical px, 28x28 preferred for icon buttons, 4px minimum gap betw
 
 ## 10.3 Dark / light and accent
 
-- Dark is the first-run theme. The setting offers System, Dark, Light, Dark Gray, Dark Legacy, Light Rose and Warm Moon. System follows the freedesktop color-scheme preference and flips live without restart. Warm Moon follows Warm Moon (Crabshell) Settings palette edits live.
+- Dark is the first-run theme. The setting offers System, Dark, Light, Dark Gray, Dark Legacy, Light Rose and Warm Moon. System follows the freedesktop color-scheme preference and flips live without restart. Warm Moon follows Warm Moon (Crabshell) Settings palette and background opacity edits live.
 - Cajonera keeps its own purple accent in v1 (identity). Following the KDE accent color is P2 and must never break contrast.
 - A custom accent also rebuilds `color.surface.hover` and `color.surface.active`: `color.surface` mixed with the accent, 12% and 18% in the dark themes, 5% and 10% in light. Without a custom accent the values of §4.2 and §4.3 apply.
 - Theme switches re-resolve themed icons and thumbnails; no restart.
@@ -1354,7 +1354,7 @@ Minimum 24x24 logical px, 28x28 preferred for icon buttons, 4px minimum gap betw
 
 - Optional blur only behind transient overlays (menus, dialogs) when KWin blur is available and enabled; fallback is an opaque `surface.overlay`.
 - Never blur the main window content and never rely on blur for contrast.
-- Window transparency is opt-in (`appearance.opacity`, 40–100, default 100). At 100 the native window stays opaque. The setting is eased before it reaches the backgrounds (`alpha = 1 - 0.5·((100 - opacity) / 60)^1.5`), because anything bright behind a window stands out: the first steps barely show and the minimum lets half through. The window switches between opaque and transparent when the slider is released, never during a drag. Where that rebuilds the native window (Windows, X11), Settings is raised back in front of it.
+- Window transparency is opt-in (`appearance.opacity`, 40–100, default 100). At 100 the native window stays opaque. The setting is eased before it reaches the backgrounds (`alpha = 1 - 0.5·((100 - opacity) / 60)^1.5`), because anything bright behind a window stands out: the first steps barely show and the minimum lets half through. The window switches between opaque and transparent when the slider is released, never during a drag. Where that rebuilds the native window (Windows, X11), Settings is raised back in front of it. With the Warm Moon theme, opacity comes from Warm Moon Settings (clamped to 40–100); Cajonera's slider mirrors it read-only.
 - Below 100 the root has no fill: each window region (tab strip, sidebar, toolbar, command bar, pane content, drawer, dividers, inspector, status bar) paints exactly one translucent fill, so the result is even. In the drawer that is one fill for each part: floor, walls, corners and front; its cards and buttons stay solid. A background image and the fill over it add up to the same opacity.
 - Text, icons, thumbnails, controls, menus, dialogs, popovers, sheets and the Settings window stay solid. The contrast targets of §4.4 assume an opaque window: at low opacity, legibility depends on what is behind it.
 - No acrylic/vibrancy effects on the file area.

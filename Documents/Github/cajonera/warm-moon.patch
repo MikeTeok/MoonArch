@@ -82,6 +82,43 @@ index 864a352..0364a46 100644
          Appearance::Dark => ThemeMode::Dark,
      };
      state.startup = Startup::Ready;
+diff --git a/crates/cajonera/src/state.rs b/crates/cajonera/src/state.rs
+index 9d43f6b..5d052ba 100644
+--- a/crates/cajonera/src/state.rs
++++ b/crates/cajonera/src/state.rs
+@@ -1103,6 +1103,18 @@ impl AppState {
+         let Some(cfg) = appearance_cfg else {
+             return crate::theme::ThemeCustom::default();
+         };
++        // Warm Moon is the source of truth for its theme's background opacity.
++        let configured_opacity = if self.opacity_dragging && !self.window_transparent {
++            // An opaque window cannot show translucent fills: preview them on release.
++            100
++        } else {
++            cfg.opacity
++        };
++        let opacity = if self.appearance() == crate::theme::Appearance::WarmMoon {
++            crate::warm_moon::current_opacity().unwrap_or(configured_opacity)
++        } else {
++            configured_opacity
++        };
+         crate::theme::ThemeCustom {
+             accent: cfg.active_accent().and_then(crate::theme::Color::parse_hex),
+             background_tint: cfg
+@@ -1110,12 +1122,7 @@ impl AppState {
+                 .as_deref()
+                 .and_then(crate::theme::Color::parse_hex),
+             has_background_image: self.backdrop_pixels.is_some(),
+-            // An opaque window cannot show translucent fills: preview them on release.
+-            opacity: if self.opacity_dragging && !self.window_transparent {
+-                100
+-            } else {
+-                cfg.opacity
+-            },
++            opacity,
+         }
+     }
+ 
 diff --git a/crates/cajonera/src/theme.rs b/crates/cajonera/src/theme.rs
 index 6b31e96..819aedf 100644
 --- a/crates/cajonera/src/theme.rs
@@ -168,23 +205,22 @@ index 6b31e96..819aedf 100644
              for (token, color) in [
                  ("text.primary", palette.text_primary),
 diff --git a/crates/cajonera/src/throw.rs b/crates/cajonera/src/throw.rs
-index 3b34371..9b15b9c 100644
+index 3b34371..1782a60 100644
 --- a/crates/cajonera/src/throw.rs
 +++ b/crates/cajonera/src/throw.rs
-@@ -1292,7 +1292,10 @@ fn view(game: &ThrowGame, cx: &mut Cx<ThrowGame>) -> El {
+@@ -1292,7 +1292,9 @@ fn view(game: &ThrowGame, cx: &mut Cx<ThrowGame>) -> El {
      let height = height.max(1.0);
      game.viewport.set((width, height));
      let paper = match game.appearance {
 -        Appearance::Dark | Appearance::DarkGray | Appearance::DarkLegacy => p.text_primary,
-+        Appearance::Dark
-+        | Appearance::DarkGray
-+        | Appearance::DarkLegacy
-+        | Appearance::WarmMoon => p.text_primary,
++        Appearance::Dark | Appearance::DarkGray | Appearance::DarkLegacy | Appearance::WarmMoon => {
++            p.text_primary
++        }
          Appearance::Light | Appearance::LightRose => p.surface_overlay,
      };
      let ball_d = ball_diameter(width, height);
 diff --git a/crates/cajonera/src/views/shell/preferences.rs b/crates/cajonera/src/views/shell/preferences.rs
-index 112107a..bd65f1e 100644
+index 112107a..f82614d 100644
 --- a/crates/cajonera/src/views/shell/preferences.rs
 +++ b/crates/cajonera/src/views/shell/preferences.rs
 @@ -248,8 +248,12 @@ fn pick_theme_choice(s: &mut AppState, index: usize) {
@@ -232,6 +268,64 @@ index 112107a..bd65f1e 100644
                              _ => "#B9A5FF",
                          },
                          false,
+@@ -1039,21 +1047,31 @@ pub(super) fn view(s: &AppState, a: theme::Appearance) -> El {
+                         );
+                     }
+ 
+-                    let opacity = c.appearance.opacity;
++                    let warm_moon = c.appearance.theme == Theme::WarmMoon;
++                    let opacity = if warm_moon {
++                        crate::warm_moon::current_opacity().unwrap_or(c.appearance.opacity)
++                    } else {
++                        c.appearance.opacity
++                    };
+                     let opacity_title = t("settings.colors.opacity");
+                     let percent = format!("{opacity}%");
++                    let opacity_text = if warm_moon {
++                        format!("{percent} · {}", t("settings.theme.warm_moon"))
++                    } else {
++                        percent.clone()
++                    };
+                     let kit = rune_kit::Kit::from_palette(rune_kit::PaletteSeed {
+                         bg: p.surface_overlay.with_alpha(255).to_rune(),
+                         fg: p.text_primary.to_rune(),
+                         accent: p.accent.to_rune(),
+                     });
+-                    let opacity_slider =
++                    let mut opacity_slider =
+                         rune_kit::Slider::new("settings.opacity", f32::from(opacity))
+                             .range(f32::from(OPACITY_MIN)..=f32::from(OPACITY_MAX))
+                             .step(1.0)
+                             .label(opacity_title.clone())
+                             .hide_label()
+-                            .value_text(percent.clone())
++                            .value_text(percent)
+                             .on_change_tx(|s: &mut AppState, value, done, tx| {
+                                 if let Some(Panel::Settings { config: d, .. }) =
+                                     &mut s.shell.overlays.preferences
+@@ -1065,13 +1083,15 @@ pub(super) fn view(s: &AppState, a: theme::Appearance) -> El {
+                                 s.opacity_dragging = !done;
+                                 s.sync_window_transparency();
+                                 tx.request_poll();
+-                            })
+-                            .build(&kit);
+-                    let opacity_controls = row()
+-                        .gap(10.0)
+-                        .center_y()
+-                        .child(opacity_slider)
+-                        .child(txt(percent, TYPE_SMALL, p.text_secondary.ink()).min_w(36.0));
++                            });
++                    if warm_moon {
++                        opacity_slider = opacity_slider.disabled(true);
++                    }
++                    let opacity_slider = opacity_slider.build(&kit);
++                    let opacity_controls =
++                        row().gap(10.0).center_y().child(opacity_slider).child(
++                            txt(opacity_text, TYPE_SMALL, p.text_secondary.ink()).min_w(36.0),
++                        );
+ 
+                     col()
+                         .key("preferences/colors")
 diff --git a/crates/cajonera/src/views/shell/sidebar_properties.rs b/crates/cajonera/src/views/shell/sidebar_properties.rs
 index 2acfdf3..7ccc8fe 100644
 --- a/crates/cajonera/src/views/shell/sidebar_properties.rs
@@ -264,7 +358,7 @@ index f32ec30..0f72afb 100644
          let foot = |icon, left, right| {
              super::glyph(icon, TAB_FOOT, active_bg)
 diff --git a/docs/design.md b/docs/design.md
-index 55f0bd8..1028d52 100644
+index 55f0bd8..6efe788 100644
 --- a/docs/design.md
 +++ b/docs/design.md
 @@ -16,7 +16,7 @@ Units are **logical pixels at 96 DPI, scale factor 1x**, unless stated otherwise
@@ -272,7 +366,7 @@ index 55f0bd8..1028d52 100644
  - In the standard grid, the folder and file headers toggle their groups. Folded groups retain their counts. Properties offers independent color and badge choices for folders.
  - The location bar keeps the clickable path and free space on one surface. Click the free space or press Ctrl+L to edit. Hovering keeps keyboard focus unchanged.
 -- Light uses the white surface palette shared with Light Rose, paired with the purple (`#5542BA`) accent by default or the user's custom accent. Light Rose preserves the raspberry (`#D70082`) accent preset. Light Rose and Dark Legacy each store an independent accent override. Dark Legacy shares the Dark base colors.
-+- Light uses the white surface palette shared with Light Rose, paired with the purple (`#5542BA`) accent by default or the user's custom accent. Light Rose preserves the raspberry (`#D70082`) accent preset. Light Rose and Dark Legacy each store an independent accent override. Dark Legacy shares the Dark base colors. Warm Moon maps the live eleven-colour palette from Warm Moon (Crabshell) Settings onto the semantic tokens and refreshes when that palette changes.
++- Light uses the white surface palette shared with Light Rose, paired with the purple (`#5542BA`) accent by default or the user's custom accent. Light Rose preserves the raspberry (`#D70082`) accent preset. Light Rose and Dark Legacy each store an independent accent override. Dark Legacy shares the Dark base colors. Warm Moon maps the live eleven-colour palette and shared background opacity from Warm Moon (Crabshell) Settings onto the semantic tokens and refreshes when either changes.
  
  These values supersede the corresponding v1 examples below.
  
@@ -281,23 +375,34 @@ index 55f0bd8..1028d52 100644
  ## 10.3 Dark / light and accent
  
 -- Dark is the first-run theme. The setting offers System, Dark, Light, Dark Gray, Dark Legacy and Light Rose. System follows the freedesktop color-scheme preference and flips live without restart.
-+- Dark is the first-run theme. The setting offers System, Dark, Light, Dark Gray, Dark Legacy, Light Rose and Warm Moon. System follows the freedesktop color-scheme preference and flips live without restart. Warm Moon follows Warm Moon (Crabshell) Settings palette edits live.
++- Dark is the first-run theme. The setting offers System, Dark, Light, Dark Gray, Dark Legacy, Light Rose and Warm Moon. System follows the freedesktop color-scheme preference and flips live without restart. Warm Moon follows Warm Moon (Crabshell) Settings palette and background opacity edits live.
  - Cajonera keeps its own purple accent in v1 (identity). Following the KDE accent color is P2 and must never break contrast.
  - A custom accent also rebuilds `color.surface.hover` and `color.surface.active`: `color.surface` mixed with the accent, 12% and 18% in the dark themes, 5% and 10% in light. Without a custom accent the values of §4.2 and §4.3 apply.
  - Theme switches re-resolve themed icons and thumbnails; no restart.
+@@ -1354,7 +1354,7 @@ Minimum 24x24 logical px, 28x28 preferred for icon buttons, 4px minimum gap betw
+ 
+ - Optional blur only behind transient overlays (menus, dialogs) when KWin blur is available and enabled; fallback is an opaque `surface.overlay`.
+ - Never blur the main window content and never rely on blur for contrast.
+-- Window transparency is opt-in (`appearance.opacity`, 40–100, default 100). At 100 the native window stays opaque. The setting is eased before it reaches the backgrounds (`alpha = 1 - 0.5·((100 - opacity) / 60)^1.5`), because anything bright behind a window stands out: the first steps barely show and the minimum lets half through. The window switches between opaque and transparent when the slider is released, never during a drag. Where that rebuilds the native window (Windows, X11), Settings is raised back in front of it.
++- Window transparency is opt-in (`appearance.opacity`, 40–100, default 100). At 100 the native window stays opaque. The setting is eased before it reaches the backgrounds (`alpha = 1 - 0.5·((100 - opacity) / 60)^1.5`), because anything bright behind a window stands out: the first steps barely show and the minimum lets half through. The window switches between opaque and transparent when the slider is released, never during a drag. Where that rebuilds the native window (Windows, X11), Settings is raised back in front of it. With the Warm Moon theme, opacity comes from Warm Moon Settings (clamped to 40–100); Cajonera's slider mirrors it read-only.
+ - Below 100 the root has no fill: each window region (tab strip, sidebar, toolbar, command bar, pane content, drawer, dividers, inspector, status bar) paints exactly one translucent fill, so the result is even. In the drawer that is one fill for each part: floor, walls, corners and front; its cards and buttons stay solid. A background image and the fill over it add up to the same opacity.
+ - Text, icons, thumbnails, controls, menus, dialogs, popovers, sheets and the Settings window stay solid. The contrast targets of §4.4 assume an opaque window: at low opacity, legibility depends on what is behind it.
+ - No acrylic/vibrancy effects on the file area.
 diff --git a/docs/features.md b/docs/features.md
-index 022fa05..8268e40 100644
+index 022fa05..35a2a9f 100644
 --- a/docs/features.md
 +++ b/docs/features.md
-@@ -729,7 +729,7 @@ Config path: `~/.config/cajonera/config.toml` (Linux) / `%APPDATA%\cajonera\conf
+@@ -729,8 +729,8 @@ Config path: `~/.config/cajonera/config.toml` (Linux) / `%APPDATA%\cajonera\conf
  |---|---|---|---|
  | `general.language` | `en` \| `es` \| `fr` \| `de` \| `it` \| `pt-BR` \| `zh-CN` \| `zh-TW` \| `ja` \| `ko` | `en` | UI language (docs/i18n.md). |
  | `general.session_restore` | `last` \| `home` | `last` | Session restore mode. |
 -| `appearance.theme` | `dark` \| `light` \| `system` | `light` | Color scheme. |
-+| `appearance.theme` | `dark` \| `dark_gray` \| `dark_legacy` \| `light` \| `light_rose` \| `warm_moon` \| `system` | `dark` | Color scheme. `warm_moon` follows the live palette saved by Warm Moon (Crabshell) Settings. |
- | `appearance.opacity` | integer 40–100 | 100 | Window background opacity setting, eased so that small steps stay subtle (see design §10.4). Below 100 the desktop shows through the backgrounds; text, icons, thumbnails, menus and dialogs stay solid. A slider in Settings → Appearance previews it at once. Out-of-range numbers are clamped; other types fall back to 100. |
+-| `appearance.opacity` | integer 40–100 | 100 | Window background opacity setting, eased so that small steps stay subtle (see design §10.4). Below 100 the desktop shows through the backgrounds; text, icons, thumbnails, menus and dialogs stay solid. A slider in Settings → Appearance previews it at once. Out-of-range numbers are clamped; other types fall back to 100. |
++| `appearance.theme` | `dark` \| `dark_gray` \| `dark_legacy` \| `light` \| `light_rose` \| `warm_moon` \| `system` | `dark` | Color scheme. `warm_moon` follows the live palette and background opacity saved by Warm Moon (Crabshell) Settings. |
++| `appearance.opacity` | integer 40–100 | 100 | Window background opacity setting, eased so that small steps stay subtle (see design §10.4). Below 100 the desktop shows through the backgrounds; text, icons, thumbnails, menus and dialogs stay solid. A slider in Settings → Appearance previews it at once; with `warm_moon` the slider mirrors Warm Moon's opacity read-only and this setting is the fallback when Warm Moon provides none. Out-of-range numbers are clamped; other types fall back to 100. |
  | `appearance.icon_size` | integer 16–256 | 48 | Icons view size. |
  | `appearance.show_hidden` | bool | false | Default hidden-file visibility. |
+ | `appearance.folder_sizes` | `off` \| `manual` \| `smart` | `smart` | Folder size calculation in Details and List. |
 diff --git a/locales/de.json b/locales/de.json
 index 9d7fc97..1339ebb 100644
 --- a/locales/de.json

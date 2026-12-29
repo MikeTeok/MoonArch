@@ -1047,21 +1047,31 @@ pub(super) fn view(s: &AppState, a: theme::Appearance) -> El {
                         );
                     }
 
-                    let opacity = c.appearance.opacity;
+                    let warm_moon = c.appearance.theme == Theme::WarmMoon;
+                    let opacity = if warm_moon {
+                        crate::warm_moon::current_opacity().unwrap_or(c.appearance.opacity)
+                    } else {
+                        c.appearance.opacity
+                    };
                     let opacity_title = t("settings.colors.opacity");
                     let percent = format!("{opacity}%");
+                    let opacity_text = if warm_moon {
+                        format!("{percent} · {}", t("settings.theme.warm_moon"))
+                    } else {
+                        percent.clone()
+                    };
                     let kit = rune_kit::Kit::from_palette(rune_kit::PaletteSeed {
                         bg: p.surface_overlay.with_alpha(255).to_rune(),
                         fg: p.text_primary.to_rune(),
                         accent: p.accent.to_rune(),
                     });
-                    let opacity_slider =
+                    let mut opacity_slider =
                         rune_kit::Slider::new("settings.opacity", f32::from(opacity))
                             .range(f32::from(OPACITY_MIN)..=f32::from(OPACITY_MAX))
                             .step(1.0)
                             .label(opacity_title.clone())
                             .hide_label()
-                            .value_text(percent.clone())
+                            .value_text(percent)
                             .on_change_tx(|s: &mut AppState, value, done, tx| {
                                 if let Some(Panel::Settings { config: d, .. }) =
                                     &mut s.shell.overlays.preferences
@@ -1073,13 +1083,15 @@ pub(super) fn view(s: &AppState, a: theme::Appearance) -> El {
                                 s.opacity_dragging = !done;
                                 s.sync_window_transparency();
                                 tx.request_poll();
-                            })
-                            .build(&kit);
-                    let opacity_controls = row()
-                        .gap(10.0)
-                        .center_y()
-                        .child(opacity_slider)
-                        .child(txt(percent, TYPE_SMALL, p.text_secondary.ink()).min_w(36.0));
+                            });
+                    if warm_moon {
+                        opacity_slider = opacity_slider.disabled(true);
+                    }
+                    let opacity_slider = opacity_slider.build(&kit);
+                    let opacity_controls =
+                        row().gap(10.0).center_y().child(opacity_slider).child(
+                            txt(opacity_text, TYPE_SMALL, p.text_secondary.ink()).min_w(36.0),
+                        );
 
                     col()
                         .key("preferences/colors")

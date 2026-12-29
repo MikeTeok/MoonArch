@@ -1,15 +1,16 @@
 //! Live palette bridge to Warm Moon (Crabshell).
 //!
-//! Warm Moon stores its eleven-colour shell palette in
-//! `$XDG_STATE_HOME/warm-moon/state.json` (normally
-//! `~/.local/state/warm-moon/state.json`) under
-//! `warm-moon preferences.palette`. The "Warm Moon" theme maps those roles onto
-//! Cajonera's semantic tokens and polls the state file so palette changes made
-//! in Warm Moon Settings reach Cajonera without a restart.
+//! Warm Moon stores its eleven-colour shell palette and shared background opacity
+//! in `$XDG_STATE_HOME/warm-moon/state.json` (normally
+//! `~/.local/state/warm-moon/state.json`) under `warm-moon preferences`. The
+//! "Warm Moon" theme maps those roles onto Cajonera's semantic tokens and polls the
+//! state file so palette and opacity changes made in Warm Moon Settings reach
+//! Cajonera without a restart.
 
 use std::path::PathBuf;
 use std::sync::{OnceLock, RwLock};
 
+use cajonera_core::config::{OPACITY_MAX, OPACITY_MIN};
 use serde_json::Value;
 
 use crate::theme::{Color, Palette};
@@ -142,38 +143,78 @@ fn state_path() -> Option<PathBuf> {
         })
 }
 
-fn default_palette() -> Palette {
-    WarmMoonColors::default().to_palette()
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct WarmMoonState {
+    palette: Palette,
+    opacity: Option<u8>,
 }
 
-fn palette_lock() -> &'static RwLock<Palette> {
-    static CURRENT: OnceLock<RwLock<Palette>> = OnceLock::new();
-    CURRENT.get_or_init(|| RwLock::new(default_palette()))
+impl WarmMoonState {
+    fn default_state() -> Self {
+        Self {
+            palette: WarmMoonColors::default().to_palette(),
+            opacity: None,
+        }
+    }
+
+    fn from_json(value: &Value) -> Self {
+        let prefs = value.get("warm-moon preferences");
+        let opacity = prefs
+            .and_then(|prefs| prefs.get("opacity"))
+            .and_then(Value::as_f64)
+            .filter(|value| value.is_finite())
+            .map(|value| {
+                value
+                    .round()
+                    .clamp(f64::from(OPACITY_MIN), f64::from(OPACITY_MAX)) as u8
+            });
+        Self {
+            palette: WarmMoonColors::from_json(value).to_palette(),
+            opacity,
+        }
+    }
+}
+
+fn state_lock() -> &'static RwLock<WarmMoonState> {
+    static CURRENT: OnceLock<RwLock<WarmMoonState>> = OnceLock::new();
+    CURRENT.get_or_init(|| RwLock::new(WarmMoonState::default_state()))
 }
 
 /// The current live Warm Moon palette used by the "Warm Moon" theme.
 pub fn current_palette() -> Palette {
-    *palette_lock()
+    state_lock()
         .read()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .palette
 }
 
-/// Re-read Warm Moon's state file and update the cached palette. Returns true
-/// when the resulting Cajonera palette changed.
+/// Warm Moon's shared background opacity in percent, clamped to Cajonera's
+/// supported range. `None` when the state file has not provided a number.
+pub fn current_opacity() -> Option<u8> {
+    state_lock()
+        .read()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .opacity
+}
+
+/// Re-read Warm Moon's state file and update the cached palette and opacity.
+/// Returns true when either value changed.
 pub fn refresh() -> bool {
-    let lock = palette_lock();
+    let lock = state_lock();
     let next = match state_path() {
         Some(path) if path.exists() => match std::fs::read_to_string(&path) {
             Ok(text) => match serde_json::from_str::<Value>(&text) {
-                Ok(value) => WarmMoonColors::from_json(&value).to_palette(),
-                // Keep the last good palette while the file is being rewritten.
+                Ok(value) => WarmMoonState::from_json(&value),
+                // Keep the last good values while the file is being rewritten.
                 Err(_) => return false,
             },
             Err(_) => return false,
         },
-        _ => default_palette(),
+        _ => WarmMoonState::default_state(),
     };
-    let mut guard = lock.write().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut guard = lock
+        .write()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     if *guard == next {
         false
     } else {
@@ -224,5 +265,25 @@ mod tests {
         assert_eq!(palette.accent, Color::from_hex("#ff8800"));
         assert_eq!(palette.text_primary, Color::from_hex("#f0f0f0"));
         assert_eq!(palette.info, Color::from_hex("#33ccff"));
+    }
+
+    #[test]
+    fn reads_opacity_from_warm_moon_state() {
+        let state = |opacity: &str| {
+            let value: Value = serde_json::from_str(&format!(
+                r#"{{"warm-moon preferences": {{"opacity": {opacity}}}}}"#
+            ))
+            .unwrap();
+            WarmMoonState::from_json(&value).opacity
+        };
+        assert_eq!(state("60.0"), Some(60));
+        assert_eq!(state("73.6"), Some(74));
+        assert_eq!(state("20"), Some(OPACITY_MIN));
+        assert_eq!(state("100"), Some(OPACITY_MAX));
+        assert_eq!(state("120"), Some(OPACITY_MAX));
+        assert_eq!(state("\"60\""), None);
+
+        let missing: Value = serde_json::from_str(r#"{"warm-moon preferences": {}}"#).unwrap();
+        assert_eq!(WarmMoonState::from_json(&missing).opacity, None);
     }
 }
