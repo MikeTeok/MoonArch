@@ -23,6 +23,45 @@ mod theme;
 use crabshell::prelude::*;
 use std::path::PathBuf;
 
+/// Keep OpenCode's `secondary` role on Warm Moon's live Accent colour.
+fn sync_opencode_theme(palette: &config::Palette) {
+  let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else {
+    return;
+  };
+  let path = home.join(".config/opencode/themes/rosepine-transparent.json");
+  let Ok(text) = std::fs::read_to_string(&path) else {
+    return;
+  };
+  let Ok(mut json) = crabshell::serde_json::from_str::<crabshell::serde_json::Value>(&text) else {
+    return;
+  };
+  let accent = config::hex_string(palette.accent);
+  let Some(root) = json.as_object_mut() else {
+    return;
+  };
+  let Some(defs) = root.get_mut("defs").and_then(|v| v.as_object_mut()) else {
+    return;
+  };
+  if defs.get("wmAccent").and_then(|v| v.as_str()) != Some(accent.as_str()) {
+    defs.insert(
+      "wmAccent".into(),
+      crabshell::serde_json::Value::String(accent),
+    );
+  }
+  if let Some(theme) = root.get_mut("theme").and_then(|v| v.as_object_mut())
+    && let Some(secondary) = theme.get_mut("secondary").and_then(|v| v.as_object_mut())
+  {
+    secondary.insert("dark".into(), "wmAccent".into());
+    secondary.insert("light".into(), "wmAccent".into());
+  }
+  if let Ok(pretty) = crabshell::serde_json::to_string_pretty(&json) {
+    let out = format!("{pretty}\n");
+    if out != text {
+      let _ = std::fs::write(&path, out);
+    }
+  }
+}
+
 fn main() {
   crabshell::run(|cx| {
     cx.add_font(include_bytes!("assets/fonts/NotoSans-Regular.ttf"));
@@ -52,6 +91,7 @@ fn main() {
     cx.set_icon_theme(icon_theme.clone());
     icons::apply_to_desktop(&icon_theme);
     gtk::apply_to_desktop(&config::palette(), config::opacity(), true);
+    sync_opencode_theme(&config::palette());
     cx.on_change(
       move || Some(config::icon_theme()),
       move |cx, theme| {
@@ -64,6 +104,7 @@ fn main() {
       move |_cx, appearance| {
         let (palette, opacity) = appearance;
         gtk::apply_to_desktop(palette, *opacity, false);
+        sync_opencode_theme(palette);
       },
     );
     let sh = state::Shell {

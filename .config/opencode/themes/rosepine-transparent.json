@@ -2,87 +2,241 @@
   "$schema": "https://opencode.ai/theme.json",
   "defs": {
     "base": "#191724",
-    "surface": "#1f1d2e",
-    "overlay": "#26233a",
-    "muted": "#6e6a86",
-    "subtle": "#908caa",
-    "text": "#e0def4",
-    "love": "#eb6f92",
-    "gold": "#f6c177",
-    "rose": "#ebbcba",
-    "pine": "#31748f",
     "foam": "#9ccfd8",
-    "iris": "#c4a7e7",
+    "gold": "#f6c177",
+    "hlHigh": "#524f67",
     "hlLow": "#21202e",
     "hlMed": "#403d52",
-    "hlHigh": "#524f67",
+    "iris": "#c4a7e7",
     "lightBase": "#faf4ed",
-    "lightSurface": "#fffaf3",
-    "lightOverlay": "#f2e9e1",
-    "lightMuted": "#9893a5",
-    "lightSubtle": "#797593",
-    "lightText": "#575279",
-    "lightLove": "#b4637a",
-    "lightGold": "#ea9d34",
-    "lightRose": "#d7827e",
-    "lightPine": "#286983",
     "lightFoam": "#56949f",
-    "lightIris": "#907aa9",
+    "lightGold": "#ea9d34",
+    "lightHlHigh": "#cecacd",
     "lightHlLow": "#f4ede6",
     "lightHlMed": "#dfdad9",
-    "lightHlHigh": "#cecacd"
+    "lightIris": "#907aa9",
+    "lightLove": "#b4637a",
+    "lightMuted": "#9893a5",
+    "lightOverlay": "#f2e9e1",
+    "lightPine": "#286983",
+    "lightRose": "#d7827e",
+    "lightSubtle": "#797593",
+    "lightSurface": "#fffaf3",
+    "lightText": "#575279",
+    "love": "#eb6f92",
+    "muted": "#6e6a86",
+    "overlay": "#26233a",
+    "pine": "#31748f",
+    "rose": "#ebbcba",
+    "subtle": "#908caa",
+    "surface": "#1f1d2e",
+    "text": "#e0def4",
+    "wmAccent": "#9ccfd8"
   },
   "theme": {
-    "primary": { "dark": "foam", "light": "lightFoam" },
-    "secondary": { "dark": "gold", "light": "lightGold" },
-    "accent": { "dark": "rose", "light": "lightRose" },
-    "error": { "dark": "love", "light": "lightLove" },
-    "warning": { "dark": "gold", "light": "lightGold" },
-    "success": { "dark": "pine", "light": "lightPine" },
-    "info": { "dark": "foam", "light": "lightFoam" },
-    "text": { "dark": "text", "light": "lightText" },
-    "textMuted": { "dark": "muted", "light": "lightMuted" },
-    "background": { "dark": "none", "light": "none" },
-    "backgroundPanel": { "dark": "surface", "light": "lightSurface" },
-    "backgroundElement": { "dark": "overlay", "light": "lightOverlay" },
-    "backgroundMenu": { "dark": "overlay", "light": "lightOverlay" },
-    "border": { "dark": "hlMed", "light": "lightHlMed" },
-    "borderActive": { "dark": "foam", "light": "lightFoam" },
-    "borderSubtle": { "dark": "hlLow", "light": "lightHlLow" },
-    "diffAdded": { "dark": "pine", "light": "lightPine" },
-    "diffRemoved": { "dark": "love", "light": "lightLove" },
-    "diffContext": { "dark": "muted", "light": "lightMuted" },
-    "diffHunkHeader": { "dark": "muted", "light": "lightMuted" },
-    "diffHighlightAdded": { "dark": "pine", "light": "lightPine" },
-    "diffHighlightRemoved": { "dark": "love", "light": "lightLove" },
-    "diffAddedBg": { "dark": "surface", "light": "lightSurface" },
-    "diffRemovedBg": { "dark": "surface", "light": "lightSurface" },
-    "diffContextBg": { "dark": "surface", "light": "lightSurface" },
-    "diffLineNumber": { "dark": "hlHigh", "light": "lightHlHigh" },
-    "diffAddedLineNumberBg": { "dark": "surface", "light": "lightSurface" },
-    "diffRemovedLineNumberBg": { "dark": "surface", "light": "lightSurface" },
-    "markdownText": { "dark": "text", "light": "lightText" },
-    "markdownHeading": { "dark": "iris", "light": "lightIris" },
-    "markdownLink": { "dark": "foam", "light": "lightFoam" },
-    "markdownLinkText": { "dark": "rose", "light": "lightRose" },
-    "markdownCode": { "dark": "pine", "light": "lightPine" },
-    "markdownBlockQuote": { "dark": "muted", "light": "lightMuted" },
-    "markdownEmph": { "dark": "gold", "light": "lightGold" },
-    "markdownStrong": { "dark": "love", "light": "lightLove" },
-    "markdownHorizontalRule": { "dark": "hlMed", "light": "lightHlMed" },
-    "markdownListItem": { "dark": "foam", "light": "lightFoam" },
-    "markdownListEnumeration": { "dark": "rose", "light": "lightRose" },
-    "markdownImage": { "dark": "foam", "light": "lightFoam" },
-    "markdownImageText": { "dark": "rose", "light": "lightRose" },
-    "markdownCodeBlock": { "dark": "text", "light": "lightText" },
-    "syntaxComment": { "dark": "muted", "light": "lightMuted" },
-    "syntaxKeyword": { "dark": "pine", "light": "lightPine" },
-    "syntaxFunction": { "dark": "foam", "light": "lightFoam" },
-    "syntaxVariable": { "dark": "text", "light": "lightText" },
-    "syntaxString": { "dark": "gold", "light": "lightGold" },
-    "syntaxNumber": { "dark": "iris", "light": "lightIris" },
-    "syntaxType": { "dark": "foam", "light": "lightFoam" },
-    "syntaxOperator": { "dark": "subtle", "light": "lightSubtle" },
-    "syntaxPunctuation": { "dark": "subtle", "light": "lightSubtle" }
+    "accent": {
+      "dark": "rose",
+      "light": "lightRose"
+    },
+    "background": {
+      "dark": "none",
+      "light": "none"
+    },
+    "backgroundElement": {
+      "dark": "overlay",
+      "light": "lightOverlay"
+    },
+    "backgroundMenu": {
+      "dark": "overlay",
+      "light": "lightOverlay"
+    },
+    "backgroundPanel": {
+      "dark": "surface",
+      "light": "lightSurface"
+    },
+    "border": {
+      "dark": "hlMed",
+      "light": "lightHlMed"
+    },
+    "borderActive": {
+      "dark": "foam",
+      "light": "lightFoam"
+    },
+    "borderSubtle": {
+      "dark": "hlLow",
+      "light": "lightHlLow"
+    },
+    "diffAdded": {
+      "dark": "pine",
+      "light": "lightPine"
+    },
+    "diffAddedBg": {
+      "dark": "surface",
+      "light": "lightSurface"
+    },
+    "diffAddedLineNumberBg": {
+      "dark": "surface",
+      "light": "lightSurface"
+    },
+    "diffContext": {
+      "dark": "muted",
+      "light": "lightMuted"
+    },
+    "diffContextBg": {
+      "dark": "surface",
+      "light": "lightSurface"
+    },
+    "diffHighlightAdded": {
+      "dark": "pine",
+      "light": "lightPine"
+    },
+    "diffHighlightRemoved": {
+      "dark": "love",
+      "light": "lightLove"
+    },
+    "diffHunkHeader": {
+      "dark": "muted",
+      "light": "lightMuted"
+    },
+    "diffLineNumber": {
+      "dark": "hlHigh",
+      "light": "lightHlHigh"
+    },
+    "diffRemoved": {
+      "dark": "love",
+      "light": "lightLove"
+    },
+    "diffRemovedBg": {
+      "dark": "surface",
+      "light": "lightSurface"
+    },
+    "diffRemovedLineNumberBg": {
+      "dark": "surface",
+      "light": "lightSurface"
+    },
+    "error": {
+      "dark": "love",
+      "light": "lightLove"
+    },
+    "info": {
+      "dark": "foam",
+      "light": "lightFoam"
+    },
+    "markdownBlockQuote": {
+      "dark": "muted",
+      "light": "lightMuted"
+    },
+    "markdownCode": {
+      "dark": "pine",
+      "light": "lightPine"
+    },
+    "markdownCodeBlock": {
+      "dark": "text",
+      "light": "lightText"
+    },
+    "markdownEmph": {
+      "dark": "gold",
+      "light": "lightGold"
+    },
+    "markdownHeading": {
+      "dark": "iris",
+      "light": "lightIris"
+    },
+    "markdownHorizontalRule": {
+      "dark": "hlMed",
+      "light": "lightHlMed"
+    },
+    "markdownImage": {
+      "dark": "foam",
+      "light": "lightFoam"
+    },
+    "markdownImageText": {
+      "dark": "rose",
+      "light": "lightRose"
+    },
+    "markdownLink": {
+      "dark": "foam",
+      "light": "lightFoam"
+    },
+    "markdownLinkText": {
+      "dark": "rose",
+      "light": "lightRose"
+    },
+    "markdownListEnumeration": {
+      "dark": "rose",
+      "light": "lightRose"
+    },
+    "markdownListItem": {
+      "dark": "foam",
+      "light": "lightFoam"
+    },
+    "markdownStrong": {
+      "dark": "love",
+      "light": "lightLove"
+    },
+    "markdownText": {
+      "dark": "text",
+      "light": "lightText"
+    },
+    "primary": {
+      "dark": "foam",
+      "light": "lightFoam"
+    },
+    "secondary": {
+      "dark": "wmAccent",
+      "light": "wmAccent"
+    },
+    "success": {
+      "dark": "pine",
+      "light": "lightPine"
+    },
+    "syntaxComment": {
+      "dark": "muted",
+      "light": "lightMuted"
+    },
+    "syntaxFunction": {
+      "dark": "foam",
+      "light": "lightFoam"
+    },
+    "syntaxKeyword": {
+      "dark": "pine",
+      "light": "lightPine"
+    },
+    "syntaxNumber": {
+      "dark": "iris",
+      "light": "lightIris"
+    },
+    "syntaxOperator": {
+      "dark": "subtle",
+      "light": "lightSubtle"
+    },
+    "syntaxPunctuation": {
+      "dark": "subtle",
+      "light": "lightSubtle"
+    },
+    "syntaxString": {
+      "dark": "gold",
+      "light": "lightGold"
+    },
+    "syntaxType": {
+      "dark": "foam",
+      "light": "lightFoam"
+    },
+    "syntaxVariable": {
+      "dark": "text",
+      "light": "lightText"
+    },
+    "text": {
+      "dark": "text",
+      "light": "lightText"
+    },
+    "textMuted": {
+      "dark": "muted",
+      "light": "lightMuted"
+    },
+    "warning": {
+      "dark": "gold",
+      "light": "lightGold"
+    }
   }
 }
