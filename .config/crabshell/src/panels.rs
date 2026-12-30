@@ -49,18 +49,22 @@ const EXIT: Transition = Transition::new(250).easing(Easing::InOutCubic);
 pub const DROP: Reveal = Reveal::slide(Edge::Top)
   .enter(Transition::new(240).easing(FLUID))
   .exit(EXIT);
-pub const RISE: Reveal = Reveal::slide(Edge::Bottom)
-  .enter(Transition::new(260).easing(FLUID))
-  .exit(EXIT);
 
-/// Control center slides in with the emphasized opening curve. Its long
-/// slide-up closes on a full-length ease-in-out curve that settles gently:
-/// the tall card starts slowly, travels evenly across frames, and is fully
-/// off screen before `cx.popover` frees the window, so no stale last frame is
-/// left for the compositor to fade out.
+/// Control center slides in from the top edge of the screen with the
+/// emphasized opening curve. Its long slide closes on a full-length
+/// ease-in-out curve that settles gently: the tall card starts slowly,
+/// travels evenly across frames, and is fully off screen before `cx.popover`
+/// frees the window, so no stale last frame is left for the compositor to
+/// fade out. Settings uses the same top-edge motion; the launcher mirrors it
+/// from the bottom edge of the screen.
+const CONTROL_ENTER: Transition = Transition::new(420).easing(FLUID);
+const CONTROL_EXIT: Transition = Transition::new(420).easing(Easing::InOutQuart);
 pub const CONTROL: Reveal = Reveal::slide(Edge::Top)
-  .enter(Transition::new(420).easing(FLUID))
-  .exit(Transition::new(420).easing(Easing::InOutQuart));
+  .enter(CONTROL_ENTER)
+  .exit(CONTROL_EXIT);
+pub const CONTROL_RISE: Reveal = Reveal::slide(Edge::Bottom)
+  .enter(CONTROL_ENTER)
+  .exit(CONTROL_EXIT);
 
 type Build = Box<dyn Fn(&Cx, &Output, Signal<bool>) -> Vec<PanelWindow>>;
 
@@ -72,13 +76,13 @@ pub fn host(cx: &Cx) {
     (
       Panel::Launcher,
       Box::new(|cx, output, open| vec![launcher::panel(cx, output, open)]),
-      RISE,
+      CONTROL_RISE,
     ),
     (Panel::Control, Box::new(cc::panel), CONTROL),
     (
       Panel::Settings,
       Box::new(|cx, output, open| vec![settings::panel(cx, output, open)]),
-      DROP,
+      CONTROL,
     ),
     (
       Panel::Session,
@@ -164,6 +168,7 @@ pub fn sliding_region(
   slide: Slide,
   reveal: Reveal,
   radius: f32,
+  bottom_pad: f32,
 ) -> impl Fn() -> Option<Region> + 'static {
   let shown = reveal_shown(cx, open, rect, reveal);
   move || {
@@ -178,7 +183,7 @@ pub fn sliding_region(
     let hidden = 1.0 - shown.get();
     // The popover translates the whole padded body by its height. The card
     // starts r.y below the window top, with PAD_BOTTOM below it.
-    let body_h = r.height + r.y + PAD_BOTTOM as f32;
+    let body_h = r.height + r.y + bottom_pad;
     let dy = match slide {
       Slide::Top => -hidden * body_h,
       Slide::Bottom => hidden * body_h,
@@ -249,20 +254,20 @@ pub fn top_center_blur(
 ) -> PanelWindow {
   base(output)
     .anchors(Edge::Top | Edge::Left | Edge::Right)
-    .margins(move || Margins::new((top() - PAD_TOP as i32).max(0), 0, 0, 0))
-    .blur(sliding_region(cx, open, rect, Slide::Top, DROP, radius))
-    .mask(sliding_region(cx, open, rect, Slide::Top, DROP, radius))
+    .margins(Margins::new(0, 0, 0, 0))
+    .blur(sliding_region(cx, open, rect, Slide::Top, CONTROL, radius, PAD_BOTTOM as f32))
+    .mask(sliding_region(cx, open, rect, Slide::Top, CONTROL, radius, PAD_BOTTOM as f32))
     .child(
       Row::new()
         .justify(Justify::Center)
         .align(Align::Start)
-        .style(
+        .style(move || {
           Style::new()
-            .padding_top(PAD_TOP)
+            .padding_top(top().max(0) as u32)
             .padding_bottom(PAD_BOTTOM)
             .padding_left(PAD_SIDE)
-            .padding_right(PAD_SIDE),
-        )
+            .padding_right(PAD_SIDE)
+        })
         .child(content),
     )
 }
@@ -281,8 +286,8 @@ pub fn top_right_blur(
   base(output)
     .anchors(Edge::Top | Edge::Right)
     .margins(move || Margins::new(0, 0, 0, 0))
-    .blur(sliding_region(cx, open, rect, Slide::Top, reveal, radius))
-    .mask(sliding_region(cx, open, rect, Slide::Top, reveal, radius))
+    .blur(sliding_region(cx, open, rect, Slide::Top, reveal, radius, PAD_BOTTOM as f32))
+    .mask(sliding_region(cx, open, rect, Slide::Top, reveal, radius, PAD_BOTTOM as f32))
     .child(
       Row::new()
         .justify(Justify::End)

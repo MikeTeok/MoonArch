@@ -249,9 +249,25 @@ pub fn panel(cx: &Cx, output: &Output, open: Signal<bool>) -> PanelWindow {
 
   panels::base(output)
     .anchors(Edge::Bottom | Edge::Left | Edge::Right)
-    .margins(move || Margins::new(0, 0, panels::bottom() - panels::PAD_BOTTOM as i32, 0))
-    .blur(panels::sliding_region(cx, open, rect, panels::Slide::Bottom, panels::RISE, 18.0))
-    .mask(panels::sliding_region(cx, open, rect, panels::Slide::Bottom, panels::RISE, 18.0))
+    .margins(Margins::new(0, 0, 0, 0))
+    .blur(panels::sliding_region(
+      cx,
+      open,
+      rect,
+      panels::Slide::Bottom,
+      panels::CONTROL_RISE,
+      18.0,
+      panels::bottom() as f32,
+    ))
+    .mask(panels::sliding_region(
+      cx,
+      open,
+      rect,
+      panels::Slide::Bottom,
+      panels::CONTROL_RISE,
+      18.0,
+      panels::bottom() as f32,
+    ))
     .child(
       Row::new()
         .justify(Justify::Center)
@@ -259,7 +275,7 @@ pub fn panel(cx: &Cx, output: &Output, open: Signal<bool>) -> PanelWindow {
         .style(
           move || Style::new()
             .padding_top(panels::PAD_TOP)
-            .padding_bottom(panels::PAD_BOTTOM)
+            .padding_bottom(panels::bottom() as u32)
             .padding_left(panels::PAD_SIDE)
             .padding_right(panels::PAD_SIDE),
         )
