@@ -311,6 +311,156 @@ pub fn dock(cx: &Cx, output: &Output) -> PanelWindow {
     )
 }
 
+/// Strips the application name off a window title, as Plank's
+/// `shorten_window_name` does ("YouTube — Mozilla Firefox" → "YouTube").
+fn shorten_window_name(window: &str, app_name: &str) -> String {
+  let separators = [" - ", " — ", " – ", ": "];
+  let mut tokens: Vec<&str> = app_name
+    .split([' ', '-', '–'])
+    .filter(|token| token.chars().count() >= 3)
+    .collect();
+  tokens.push(app_name);
+
+  for token in tokens {
+    let token = token.trim();
+    if token.chars().count() < 3 {
+      continue;
+    }
+    for separator in separators {
+      let prefix = format!("{token}{separator}");
+      if let Some(head) = window.get(..prefix.len()) {
+        if head.eq_ignore_ascii_case(&prefix) {
+          return window[prefix.len()..].to_string();
+        }
+      }
+      let suffix = format!("{separator}{token}");
+      if window.len() > suffix.len() {
+        if let Some(tail) = window.get(window.len() - suffix.len()..) {
+          if tail.eq_ignore_ascii_case(&suffix) {
+            return window[..window.len() - suffix.len()].to_string();
+          }
+        }
+      }
+    }
+  }
+
+  window.to_string()
+}
+
+/// Warm Moon's dock item menu, following Plank's
+/// `ApplicationDockItem.get_menu_items`:
+/// 1. "Keep in Dock" (unchecking it unpins the item)
+/// 2. "Close" / "Close All" when the app has windows
+/// 3. the launcher's FDO desktop actions (New Window, New Private Window, …)
+/// 4. one entry per window when there is more than one
+/// 5. "Dock Settings…" separated at the end
+fn dock_item_menu(
+  cx: &Cx,
+  entry: &DesktopEntry,
+  ident: &AppMatch,
+  toplevels: Toplevels,
+) {
+  let mut items: Vec<menus::Item> = Vec::new();
+  let pinned = config::pinned().iter().any(|id| id == &entry.id);
+  let app_id = entry.id.clone();
+  items.push(menus::Item::Check {
+    label: "Keep in Dock".into(),
+    checked: pinned,
+    action: Box::new(move |_cx| {
+      if pinned {
+        config::unpin(&app_id);
+      } else {
+        config::pin(&app_id);
+      }
+    }),
+  });
+
+  let windows: Vec<Toplevel> = toplevels
+    .list()
+    .get()
+    .into_iter()
+    .filter(|window| ident.matches(&window.app_id))
+    .collect();
+  if !windows.is_empty() {
+    let label = if windows.len() > 1 {
+      "Close All"
+    } else {
+      "Close"
+    };
+    let ids: Vec<u64> = windows.iter().map(|window| window.id).collect();
+    items.push(menus::Item::Action {
+      label: label.to_owned(),
+      action: Box::new(move |cx| {
+        let toplevels = cx.toplevels();
+        for id in &ids {
+          toplevels.close(*id);
+        }
+      }),
+    });
+  }
+
+  if !entry.actions.is_empty() {
+    if !items.is_empty() {
+      items.push(menus::Item::Separator);
+    }
+    for desktop_action in &entry.actions {
+      let app = entry.id.clone();
+      let action_id = desktop_action.id.clone();
+      let label = if desktop_action.name.trim().is_empty() {
+        desktop_action.id.clone()
+      } else {
+        desktop_action.name.clone()
+      };
+      items.push(menus::Item::Action {
+        label,
+        action: Box::new(move |cx| {
+          cx.desktop_entries().launch_action(&app, &action_id);
+        }),
+      });
+    }
+  }
+
+  if windows.len() > 1 {
+    let listed: Vec<&Toplevel> = windows
+      .iter()
+      .filter(|window| window.parent.is_none())
+      .collect();
+    if !listed.is_empty() {
+      if !items.is_empty() {
+        items.push(menus::Item::Separator);
+      }
+      for window in listed {
+        let title = {
+          let title = if window.title.trim().is_empty() {
+            "Window"
+          } else {
+            window.title.as_str()
+          };
+          shorten_window_name(title, &entry.name)
+        };
+        if window.activated {
+          items.push(menus::Item::Disabled(title));
+        } else {
+          let id = window.id;
+          items.push(menus::Item::Action {
+            label: title,
+            action: Box::new(move |cx| cx.toplevels().activate(id)),
+          });
+        }
+      }
+    }
+  }
+
+  if !items.is_empty() {
+    items.push(menus::Item::Separator);
+  }
+  items.push(menus::Item::Action {
+    label: "Dock Settings…".into(),
+    action: Box::new(|cx| state::open_settings(cx, 1)),
+  });
+  menus::open_items(cx, items, Edge::Top | Edge::Left, Edge::Top | Edge::Right);
+}
+
 #[allow(clippy::too_many_arguments)]
 fn build_card(
   cx: &Cx,
@@ -390,6 +540,8 @@ fn build_card(
         let icon_id = id.clone();
         let launch_id = id.clone();
         let ident = AppMatch::new(&entry_value);
+        let menu_entry = entry_value.clone();
+        let menu_ident = ident.clone();
         // The icon's base box in window coordinates; transforms do not move
         // it, so zoom can measure pointer distance from a stable center.
         let geom: Signal<Rect> = cx.signal(Rect::default());
@@ -503,7 +655,7 @@ fn build_card(
             .background(overlay().with_alpha(0.65))
             .transition(click_t)
         })
-        .on_right_click(|cx| menus::dock_menu(cx))
+        .on_right_click(move |cx| dock_item_menu(cx, &menu_entry, &menu_ident, toplevels))
         .on_click(move |cx| {
           let matching: Vec<Toplevel> = toplevels
             .list()
