@@ -169,7 +169,11 @@ pub fn sliding_region(
   move || {
     let r = rect.get();
     if r.width <= 0.0 || r.height <= 0.0 {
-      return None;
+      // Before the first layout the window has no measured card yet. An
+      // empty region keeps its whole surface from briefly taking pointer
+      // input away from the bar beneath it (which would drop hover until
+      // the pointer moved again).
+      return Some(Region::empty());
     }
     let hidden = 1.0 - shown.get();
     // The popover translates the whole padded body by its height. The card
@@ -179,12 +183,28 @@ pub fn sliding_region(
       Slide::Top => -hidden * body_h,
       Slide::Bottom => hidden * body_h,
     };
+    let mut y = r.y + dy;
+    let mut h = r.height;
+    if matches!(slide, Slide::Top) {
+      // While a top drawer is sliding in or out its card passes over the
+      // bar row. Keep its pointer region below the bar so the bar keeps
+      // its hover state and stays clickable, matching Warm Moon.
+      let cut = top() as f32;
+      let bottom = y + h;
+      if bottom <= cut {
+        return Some(Region::empty());
+      }
+      if y < cut {
+        h = bottom - cut;
+        y = cut;
+      }
+    }
     Some(
       Region::rect(
         r.x.round() as i32,
-        (r.y + dy).round() as i32,
+        y.round() as i32,
         r.width.ceil() as u32,
-        r.height.ceil() as u32,
+        h.ceil() as u32,
       )
       .radius(radius),
     )
