@@ -2,7 +2,7 @@
 Type=Application
 TryExec=rio
 Exec=rio
-Icon=gnome-terminal
+Icon=gnome-terminal-warm
 Terminal=false
 Categories=System;TerminalEmulator;
 
