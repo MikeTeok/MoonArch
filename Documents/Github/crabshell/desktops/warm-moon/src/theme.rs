@@ -196,16 +196,23 @@ pub fn app_icon(cx: &Cx, id: &str, size: u32) -> IconSource {
     // Re-evaluate icon lookups when the icon theme setting changes.
     let _ = config::icon_theme();
     let resolved = cx.app_icon(id, size);
-    if let Some(IconSource::Name(name)) = &resolved
-        && let Some(home) = std::env::var_os("HOME").map(std::path::PathBuf::from)
-    {
-        for s in [size, 48, 64] {
-            let path = home.join(format!(
-                ".local/share/icons/hicolor/{s}x{s}/apps/{name}.png"
-            ));
-            if path.is_file() {
-                return IconSource::File(path);
+    if let Some(IconSource::Name(name)) = &resolved {
+        if let Some(home) = std::env::var_os("HOME").map(std::path::PathBuf::from) {
+            for s in [size, 48, 64] {
+                let path = home.join(format!(
+                    ".local/share/icons/hicolor/{s}x{s}/apps/{name}.png"
+                ));
+                if path.is_file() {
+                    return IconSource::File(path);
+                }
             }
+        }
+        // Resolve themed icons to one concrete file at the resting size.
+        // Otherwise a theme lookup inside a CSS-scaled layer can ask for a
+        // different scale and switch to another file (SVG at rest, 512x512
+        // PNG while zoomed on hover), changing the icon when hovered.
+        if let Some(path) = cx.icon_path(name, size) {
+            return IconSource::File(path);
         }
     }
     resolved.unwrap_or_else(|| IconSource::Name("application-x-executable-symbolic".into()))
