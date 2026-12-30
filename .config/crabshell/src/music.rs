@@ -1,11 +1,65 @@
-//! The music panel: album art, title/artist, previous/play/next and a
-//! seek bar, styled after Warm Moon's expanding music bar.
+//! The music panel content and its bar-embedded expansion geometry.
 
-use crate::panels;
+use crate::calendar;
+use crate::config;
 use crate::theme::*;
 use crabshell::prelude::*;
-use std::path::PathBuf;
 use std::time::Duration;
+
+pub const PANEL_W: f32 = 560.0;
+pub const PANEL_CONTENT_H: f32 = 220.0;
+
+const OPEN: Transition = Transition::new(420).easing(Easing::Bezier(0.05, 0.7, 0.1, 1.0));
+const CLOSE: Transition = Transition::new(240).easing(Easing::Bezier(0.3, 0.0, 0.8, 0.15));
+
+/// Expands the music bar pill into its panel below, like the calendar drawer.
+pub fn controller(
+  cx: &Cx,
+  open: Signal<bool>,
+  monitor: String,
+  music_rect: Signal<Rect>,
+  single_rect: Signal<Rect>,
+) -> Memo<calendar::DrawerFrame> {
+  let info = cx.output_info(monitor);
+  let progress = cx.animate(
+    move || if open.get() { 1.0_f32 } else { 0.0 },
+    move || if open.get_untracked() { OPEN } else { CLOSE },
+  );
+  cx.memo(move || {
+    let is_open = open.get();
+    let p = f64::from(progress.get().clamp(0.0, 1.0));
+    let _ = single_rect.get();
+    let _ = crate::theme::shell_bg();
+    let _ = crate::theme::bar_border();
+    let b = config::bar();
+    let out_w = info.with(|o| o.as_ref().map_or(0.0, |o| o.width as f64));
+    let geom = calendar::drawer_layout(
+      b,
+      out_w,
+      music_rect.get(),
+      single_rect.get(),
+      f64::from(PANEL_W),
+      f64::from(PANEL_CONTENT_H),
+      p,
+    );
+    let active = is_open || p > 0.001;
+    let content_alpha = if b.split {
+      let a = ((p - 0.84) / 0.14).clamp(0.0, 1.0);
+      a * a * (3.0 - 2.0 * a)
+    } else {
+      (p * 1.4 - 0.2).clamp(0.0, 1.0)
+    };
+    calendar::DrawerFrame {
+      geom,
+      active,
+      opens: is_open,
+      done: p > 0.999,
+      progress: p,
+      content_alpha,
+      shadow_factor: if active { 1.0 } else { 0.0 },
+    }
+  })
+}
 
 fn fmt_time(d: Duration) -> String {
   let s = d.as_secs();
@@ -18,14 +72,14 @@ fn player(cx: &Cx) -> Memo<Option<Player>> {
     players.with(|all| {
       all.iter()
         .find(|p| p.status == PlaybackStatus::Playing)
-        .or(all.first())
+        .or_else(|| all.iter().find(|p| p.status != PlaybackStatus::Stopped))
+        .or_else(|| all.first())
         .cloned()
     })
   })
 }
 
-pub fn panel(cx: &Cx, output: &Output, open: Signal<bool>) -> PanelWindow {
-  let rect = cx.signal(Rect::default());
+pub fn content(cx: &Cx, frame: Memo<calendar::DrawerFrame>) -> Stack {
   let player = player(cx);
   let art_url = cx.memo(move || {
     player.with(|p| p.as_ref().map(|p| p.art_url.clone()).unwrap_or_default())
@@ -54,7 +108,6 @@ pub fn panel(cx: &Cx, output: &Output, open: Signal<bool>) -> PanelWindow {
     (frac, at, len)
   });
 
-  // Album art or a music note placeholder.
   let cover_widget = Stack::new()
     .style(
       move || Style::new()
@@ -212,9 +265,8 @@ pub fn panel(cx: &Cx, output: &Output, open: Signal<bool>) -> PanelWindow {
       ),
     );
 
-  let card = Column::new()
-    .geometry(rect)
-    .style(move || panel_style().shadow(SHADOW).width(560.0).padding(20, 20))
+  let body = Column::new()
+    .style(move || Style::new().width(PANEL_W).height(PANEL_CONTENT_H).padding(20, 20))
     .gap(14)
     .child(
       Row::new()
@@ -234,9 +286,34 @@ pub fn panel(cx: &Cx, output: &Output, open: Signal<bool>) -> PanelWindow {
         ),
     )
     .child(seek_row);
-
-  panels::top_center_blur(cx, open, output, card, rect, 18.0)
+  Stack::new()
+    .visible(move || {
+      let f = frame.get();
+      f.active && f.content_alpha > 0.001 && f.geom.panel.y + f.geom.panel.height > f.geom.content_y
+    })
+    .style(move || {
+      let f = frame.with(|f| *f);
+      let content_bottom = f.geom.panel.y + f.geom.panel.height;
+      let clip_h = (content_bottom - f.geom.content_y).max(0.0);
+      Style::new()
+        .left(f.geom.panel.x as f32)
+        .top(f.geom.content_y as f32)
+        .width(f.geom.panel.width as f32)
+        .height(clip_h as f32)
+        .clip(true)
+    })
+    .child(body.style(move || {
+      let f = frame.with(|f| *f);
+      let dy = if f.geom.split {
+        0.0
+      } else {
+        (f.progress - 1.0) * (calendar::PANEL_GAP + f64::from(PANEL_CONTENT_H))
+      };
+      Style::new()
+        .left((f.geom.content_x - f.geom.panel.x) as f32)
+        .top(dy as f32)
+        .width(PANEL_W)
+        .height(PANEL_CONTENT_H)
+        .opacity(f.content_alpha as f32)
+    }))
 }
-
-#[allow(dead_code)]
-fn _unused(_: PathBuf) {}

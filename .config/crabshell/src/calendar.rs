@@ -99,11 +99,11 @@ pub struct PanelGeom {
   pub content_y: f64,
 }
 
-/// State of the calendar for one frame.
+/// State of an embedded bar drawer (calendar or music) for one frame.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct CalendarFrame {
+pub struct DrawerFrame {
   pub geom: PanelGeom,
-  /// True while the calendar is open.
+  /// True while the drawer is open.
   pub active: bool,
   pub opens: bool,
   pub done: bool,
@@ -112,12 +112,13 @@ pub struct CalendarFrame {
   pub shadow_factor: f64,
 }
 
-fn layout(
+pub fn drawer_layout(
   b: config::BarPrefs,
   window_width: f64,
-  center: Rect,
-  clock: Rect,
+  closed: Rect,
   single: Rect,
+  content_w: f64,
+  content_h: f64,
   progress: f64,
 ) -> PanelGeom {
   let split = b.split;
@@ -126,7 +127,6 @@ fn layout(
   let radius = b.radius as f64;
   let width = if window_width > 1.0 { window_width } else { 1920.0 };
 
-  let closed = if split { center } else { clock };
   let closed_w = if closed.width > 1.0 {
     closed.width as f64
   } else {
@@ -141,22 +141,22 @@ fn layout(
 
   let p = progress.clamp(0.0, 1.0);
   let available = (width - 8.0).max(1.0);
-  let full_w = (CONTENT_W + 16.0)
+  let full_w = (content_w + 16.0)
     .max(280.0_f64.min(available))
     .max(closed_w + 24.0)
     .min(available);
-  // Split layout: grow the panel out of the date pill's own width, centered
-  // on the same anchor, in step with its downward slide.
+  // Split layout: grow the panel out of the pill's own width, centered on
+  // the same anchor, in step with its downward slide.
   let panel_w = if split {
     closed_w + (full_w - closed_w) * p
   } else {
     full_w
   };
   let panel_x = (anchor_x - panel_w / 2.0).clamp(0.0, (width - panel_w).max(0.0));
-  let content_x = panel_x + (panel_w - CONTENT_W) / 2.0;
+  let content_x = panel_x + (panel_w - content_w) / 2.0;
   let content_y = vgap + bar_h + PANEL_GAP;
   let panel_y = vgap;
-  let panel_h = bar_h + (PANEL_GAP + CONTENT_H) * p;
+  let panel_h = bar_h + (PANEL_GAP + content_h) * p;
 
   let (single_x, single_y, single_w, single_h) = if single.width > 1.0 && single.height > 1.0 {
     (
@@ -193,6 +193,18 @@ fn layout(
   }
 }
 
+fn layout(
+  b: config::BarPrefs,
+  window_width: f64,
+  center: Rect,
+  clock: Rect,
+  single: Rect,
+  progress: f64,
+) -> PanelGeom {
+  let closed = if b.split { center } else { clock };
+  drawer_layout(b, window_width, closed, single, CONTENT_W, CONTENT_H, progress)
+}
+
 /// Builds the reactive calendar state for one output and returns its frame
 /// memo. `open` is the shared Calendar panel signal.
 pub fn controller(
@@ -202,7 +214,7 @@ pub fn controller(
   center_rect: Signal<Rect>,
   clock_rect: Signal<Rect>,
   single_rect: Signal<Rect>,
-) -> Memo<CalendarFrame> {
+) -> Memo<DrawerFrame> {
   let info = cx.output_info(monitor);
   // caelestia-ink's drawer motion: the depth grows from the edge with the
   // emphasized open/close curves; in split layout the width also grows out
@@ -240,7 +252,7 @@ pub fn controller(
     } else {
       (p * 1.4 - 0.2).clamp(0.0, 1.0)
     };
-    CalendarFrame {
+    DrawerFrame {
       geom,
       active,
       opens: is_open,
@@ -377,7 +389,7 @@ fn paint_body_shadow(pen: &mut Pen, body: &[(Point, f32)]) {
 
 /// Pointer/blur region of the open calendar panel, including the junction
 /// fillets in single-bar layout.
-pub fn panel_region(f: &CalendarFrame) -> Option<Region> {
+pub fn panel_region(f: &DrawerFrame) -> Option<Region> {
   if !f.active {
     return None;
   }
@@ -414,7 +426,7 @@ pub fn panel_region(f: &CalendarFrame) -> Option<Region> {
 }
 
 /// How strongly the calendar card's own shadow shows for this frame.
-pub fn card_shadow_factor(f: &CalendarFrame) -> f64 {
+pub fn card_shadow_factor(f: &DrawerFrame) -> f64 {
   if f.active { 1.0 } else { 0.0 }
 }
 
@@ -476,7 +488,7 @@ fn draw_border(pen: &mut Pen, geom: &Geometry, color: Color, alpha: f64) {
 /// Paints the calendar panel (or, in single-bar layout, the bar alone when
 /// closed and the bar+panel body with fillets when open). The fill and
 /// shadow are flat caelestia-ink shapes — no gradient, no mesh.
-pub fn paint(pen: &mut Pen, f: &CalendarFrame) {
+pub fn paint(pen: &mut Pen, f: &DrawerFrame) {
   let g = &f.geom;
   let border = bar_border();
   let border_alpha = f64::from(border.a) / 255.0;
@@ -541,7 +553,7 @@ pub fn paint(pen: &mut Pen, f: &CalendarFrame) {
   );
 }
 
-pub fn content(cx: &Cx, open: Signal<bool>, frame: Memo<CalendarFrame>) -> Stack {
+pub fn content(cx: &Cx, open: Signal<bool>, frame: Memo<DrawerFrame>) -> Stack {
   let day = cx.clock(Precision::Day);
   let today = cx.memo(move || day.get().date());
   let shift = cx.signal(0_i32);

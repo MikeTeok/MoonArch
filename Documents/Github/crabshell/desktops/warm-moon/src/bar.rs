@@ -6,6 +6,7 @@
 use crate::calendar;
 use crate::config;
 use crate::menus;
+use crate::music;
 use crate::panels;
 use crate::state::{self, Panel};
 use crate::theme::*;
@@ -48,6 +49,22 @@ fn arriving_shadow(factor: f64) -> Option<Shadow> {
   shadow_with((0x59 as f64 * factor.clamp(0.0, 1.0)).round() as u8)
 }
 
+/// Which embedded drawer owns the bar silhouette and canvas for this frame.
+fn pick_music_drawer(cal: calendar::DrawerFrame, music: calendar::DrawerFrame) -> bool {
+  music.active && (music.opens || !cal.active || music.progress >= cal.progress)
+}
+
+fn active_drawer(
+  cal: calendar::DrawerFrame,
+  music: calendar::DrawerFrame,
+) -> calendar::DrawerFrame {
+  if pick_music_drawer(cal, music) {
+    music
+  } else {
+    cal
+  }
+}
+
 pub fn bar(cx: &Cx, output: &Output) -> PanelWindow {
   let single_rect = cx.signal(Rect::default());
   let left_rect = cx.signal(Rect::default());
@@ -61,6 +78,7 @@ pub fn bar(cx: &Cx, output: &Output) -> PanelWindow {
 
   let monitor = output.name();
   let cal_open = state::shell(cx).panel(Panel::Calendar);
+  let mus_open = state::shell(cx).panel(Panel::Music);
   let frame = calendar::controller(
     cx,
     cal_open,
@@ -69,6 +87,14 @@ pub fn bar(cx: &Cx, output: &Output) -> PanelWindow {
     clock_rect,
     single_rect,
   );
+  let music_frame = music::controller(
+    cx,
+    mus_open,
+    monitor.clone(),
+    music_rect,
+    single_rect,
+  );
+  let drawer = cx.memo(move || active_drawer(frame.get(), music_frame.get()));
 
   let key = cx.memo(move || format!("{:?}|{:?}", config::bar(), config::palette()));
 
@@ -77,7 +103,10 @@ pub fn bar(cx: &Cx, output: &Output) -> PanelWindow {
   // card, so it isn't counted twice.
   let region = cx.memo(move || {
     let b = config::bar();
-    let f = frame.get();
+    let cf = frame.get();
+    let mf = music_frame.get();
+    let pick_music = pick_music_drawer(cf, mf);
+    let f = if pick_music { mf } else { cf };
     let radius = b.radius;
     let panel = if f.active {
       calendar::panel_region(&f)
@@ -86,11 +115,11 @@ pub fn bar(cx: &Cx, output: &Output) -> PanelWindow {
     };
     let rects = if b.split {
       let mut rects = vec![left_rect.get()];
-      if music_shown.get() {
+      if music_shown.get() && !(pick_music && panel.is_some()) {
         rects.push(music_rect.get());
       }
       rects.push(right_rect.get());
-      if !(f.active && panel.is_some()) {
+      if !(!pick_music && f.active && panel.is_some()) {
         rects.push(center_rect.get());
       }
       rects
@@ -115,10 +144,10 @@ pub fn bar(cx: &Cx, output: &Output) -> PanelWindow {
   // bar+panel+fillet outline instead (see `calendar::paint`).
   let shadow_visible = move || {
     let b = config::bar();
-    b.split && b.shadow && frame.with(|f| f.active && calendar::card_shadow_factor(f) > 0.001)
+    b.split && b.shadow && drawer.with(|f| f.active && calendar::card_shadow_factor(f) > 0.001)
   };
   let card_shadow_box = Stack::new().style(move || {
-    let f = frame.get();
+    let f = drawer.get();
     let b = config::bar();
     let g = &f.geom.panel;
     let mut st = Style::new()
@@ -136,7 +165,7 @@ pub fn bar(cx: &Cx, output: &Output) -> PanelWindow {
   let card_shadow = Stack::new()
     .visible(shadow_visible)
     .style(move || {
-      let f = frame.get();
+      let f = drawer.get();
       let b = config::bar();
       Style::new()
         .left(0.0)
@@ -151,7 +180,7 @@ pub fn bar(cx: &Cx, output: &Output) -> PanelWindow {
   // this also paints the bar background around it as one silhouette, so
   // translucent layers never stack.
   let surface = Canvas::new(move |pen| {
-    let f = frame.get();
+    let f = drawer.get();
     calendar::paint(pen, &f);
   })
   .style(Style::new());
@@ -212,7 +241,31 @@ pub fn bar(cx: &Cx, output: &Output) -> PanelWindow {
                   Row::new()
                     .geometry(music_rect)
                     .align(Align::Center)
-                    .style(move || pill(up(4.0, scale)))
+                    .style(move || {
+                      let b = config::bar();
+                      let f = music_frame.get();
+                      let mut st = if f.active {
+                        Style::new()
+                          .background(CLEAR)
+                          .radius(b.radius)
+                          .border(1.0, CLEAR)
+                          .color(text())
+                          .font(sans(14.0))
+                      } else {
+                        bar_style()
+                      };
+                      st = st.height(b.height.round().max(1.0)).padding(0, up(4.0, scale));
+                      if b.shadow {
+                        if f.active {
+                          if let Some(shadow) = fading_shadow(f.shadow_factor as f32) {
+                            st = st.shadow(shadow);
+                          }
+                        } else {
+                          st = st.shadow(SHADOW);
+                        }
+                      }
+                      st
+                    })
                     .visible(move || music_shown.get())
                     .child(music),
                 ),
@@ -291,7 +344,12 @@ pub fn bar(cx: &Cx, output: &Output) -> PanelWindow {
                 .gap(up(4.0, scale))
                 .align(Align::Center)
                 .child(left)
-                .child(music),
+                .child(
+                  Row::new()
+                    .geometry(music_rect)
+                    .align(Align::Center)
+                    .child(music),
+                ),
             )
             .child(clock)
             .child(
@@ -311,6 +369,9 @@ pub fn bar(cx: &Cx, output: &Output) -> PanelWindow {
     );
 
   let calendar_content = calendar::content(cx, cal_open, frame);
+  let music_content = music::content(cx, music_frame);
+  let any_open = cx.signal(false);
+  cx.effect(move || any_open.set(cal_open.get() || mus_open.get()));
 
   PanelWindow::new(output)
     .anchors(Edge::Top | Edge::Left | Edge::Right)
@@ -332,27 +393,33 @@ pub fn bar(cx: &Cx, output: &Output) -> PanelWindow {
     .blur(blur)
     .mask(mask)
     .keyboard_focus(move || {
-      if cal_open.get() {
+      if cal_open.get() || mus_open.get() {
         KeyboardFocus::Exclusive
       } else {
         KeyboardFocus::None
       }
     })
-    .focus_grab(cal_open)
+    .focus_grab(any_open)
     .on_key(move |_cx, event| {
-      if event.key == Key::Escape && cal_open.get_untracked() {
-        cal_open.set(false);
-        true
-      } else {
-        false
+      if event.key == Key::Escape {
+        if cal_open.get_untracked() {
+          cal_open.set(false);
+          return true;
+        }
+        if mus_open.get_untracked() {
+          mus_open.set(false);
+          return true;
+        }
       }
+      false
     })
     .child(
       Stack::new()
         .child(card_shadow)
         .child(surface)
         .child(content)
-        .child(calendar_content),
+        .child(calendar_content)
+        .child(music_content),
     )
 }
 

@@ -3,7 +3,7 @@
 use crate::config;
 use crate::state::{self, Panel, Shell};
 use crate::theme::*;
-use crate::{cc, launcher, music, session, settings};
+use crate::{cc, launcher, session, settings};
 use crabshell::prelude::*;
 
 /// Gap between the bar and the panels hanging below it.
@@ -66,20 +66,15 @@ type Build = Box<dyn Fn(&Cx, &Output, Signal<bool>) -> Vec<PanelWindow>>;
 
 pub fn host(cx: &Cx) {
   let sh = state::shell(cx);
-  // The calendar is not a popover: it expands out of the bar's date pill
-  // inside the bar's own window, driven by `calendar::controller` there.
-  let panels: [(Panel, Build, Reveal); 5] = [
+  // The calendar and music panel are not popovers: they expand out of their
+  // bar pills inside the bar's own window, driven by the bar's controllers.
+  let panels: [(Panel, Build, Reveal); 4] = [
     (
       Panel::Launcher,
       Box::new(|cx, output, open| vec![launcher::panel(cx, output, open)]),
       RISE,
     ),
     (Panel::Control, Box::new(cc::panel), CONTROL),
-    (
-      Panel::Music,
-      Box::new(|cx, output, open| vec![music::panel(cx, output, open)]),
-      DROP,
-    ),
     (
       Panel::Settings,
       Box::new(|cx, output, open| vec![settings::panel(cx, output, open)]),
