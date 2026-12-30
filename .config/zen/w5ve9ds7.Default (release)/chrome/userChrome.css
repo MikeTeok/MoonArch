@@ -1,0 +1,4 @@
+/* Warm Moon: rounded corners for Zen's web content viewport. */
+:root {
+  --zen-webview-border-radius: 12px !important;
+}

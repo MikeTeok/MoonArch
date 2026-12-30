@@ -45,7 +45,7 @@ intentionally excluded.
 | `.config/fish/config.fish`, `.config/fish/themes/Rosé Pine Moon.theme` | Fish startup and palette |
 | `.config/oh-my-posh/easy-term.omp.json` | Rosé Pine Moon Oh My Posh prompt |
 | `.config/mimeapps.list` | Default apps (Zen browser for web) |
-| `.config/zen/w5ve9ds7.Default (release)/chrome/` | Zen content CSS only: `userContent.css` and non-newtab `includes/` (requires `toolkit.legacyUserProfileCustomizations.stylesheets = true`; profile data excluded) |
+| `.config/zen/w5ve9ds7.Default (release)/chrome/` | Zen CSS only: `userChrome.css`, `userContent.css` and non-newtab `includes/` (requires `toolkit.legacyUserProfileCustomizations.stylesheets = true`; profile data excluded) |
 | `Pictures/pink-clouds.jpg` | Shared desktop, lock screen, and greeter wallpaper |
 
 ### Hyprland workspaces and keybindings
@@ -272,7 +272,7 @@ must be restarted to reload the regenerated WarmMoon theme. `state.json` contain
 - Cajonera/greeter compiled binaries (`~/.local/bin/cajonera`) and `target/` build
   directories (source and installer are included).
 - Browser profiles/caches (Zen), shell history, dconf/pulse cookies, and other
-  machine-local state. Only the Zen content CSS (`userContent.css` + `includes/`) is
+  machine-local state. Only the Zen CSS (`userChrome.css`, `userContent.css` + `includes/`) is
   backed up; enable `toolkit.legacyUserProfileCustomizations.stylesheets` in `about:config`
   and restart Zen after restoring.
 - MacTahoe icon theme files under `.local/share/icons/MacTahoe*` (install from upstream).
