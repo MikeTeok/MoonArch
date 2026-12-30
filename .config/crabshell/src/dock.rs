@@ -422,7 +422,7 @@ fn build_card(
         let dot_ident = ident.clone();
         let click_ident = ident;
         // Full-dock-height gradient glow behind this item, tinted with the
-        // palette's active colour. It sits outside the scaled button so the
+        // palette's accent colour. It sits outside the scaled button so the
         // gradient keeps spanning the dock background while the icon zooms.
         let glow_layer = Row::new().style(move || {
           let g = geom.get();
@@ -444,7 +444,7 @@ fn build_card(
             .gradient(Gradient::linear(
               180.0,
               accent().with_alpha(0.0),
-              accent().with_alpha(0.6),
+              accent().with_alpha(0.35),
             ))
         });
         let button = Button::new(
