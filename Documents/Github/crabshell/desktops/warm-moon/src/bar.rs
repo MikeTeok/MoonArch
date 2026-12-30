@@ -652,9 +652,10 @@ fn status(cx: &Cx, scale: f32) -> Row {
   let power_sz = 18.0 * scale;
   let pad_v = up(7.0, scale);
   let pad_h = up(8.0, scale);
-  // Keep the control-center glyphs' spacing, but bring the power button
-  // closer to Bluetooth so its wider gap matches Warm Moon's row.
-  let power_pad_left = up(1.0, scale);
+  // Nerd Font glyphs carry different side bearings; nudge the inner edges so
+  // every gap between the four status glyphs is the same 12 px on screen.
+  let volume_pad_left = pad_h + up(5.0, scale);
+  let power_pad_left = up(4.0, scale);
   let radius = (10.0 * scale).max(4.0);
   let button_style = move || Style::new().padding(pad_v, pad_h).radius(radius).transition(FADE);
 
@@ -683,7 +684,13 @@ fn status(cx: &Cx, scale: f32) -> Row {
   )
   .accessible_name("Volume")
   .hovered(hover_volume)
-  .style(button_style)
+  .style(move || {
+    Style::new()
+      .padding(pad_v, pad_h)
+      .padding_left(volume_pad_left)
+      .radius(radius)
+      .transition(FADE)
+  })
   .pressed_style(move || Style::new().scale(0.95))
   .on_scroll(|cx, steps| cx.audio().change_volume(steps * 5))
   .on_middle_click(|cx| cx.audio().toggle_mute())
