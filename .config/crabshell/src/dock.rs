@@ -96,6 +96,7 @@ fn zoom_at(
 pub fn dock(cx: &Cx, output: &Output) -> PanelWindow {
   let rect = cx.signal(Rect::default());
   let sh = state::shell(cx);
+  let launcher_open = sh.panel(Panel::Launcher);
 
   // Dynamic geometry from the Dock settings. These closures are reactive, so
   // the window and its blur/mask follow live slider changes.
@@ -172,7 +173,9 @@ pub fn dock(cx: &Cx, output: &Output) -> PanelWindow {
   let pointer: Signal<Option<Point>> = cx.signal(None);
   let sensor_rect = cx.signal(Rect::default());
   cx.effect(move || {
-    let want_hide = overlaps.get() && !inside.get();
+    // Keep the dock out while the launcher is on screen, even when the
+    // focused app overlaps it or the launcher holds the pointer grab.
+    let want_hide = overlaps.get() && !inside.get() && !launcher_open.get();
     if want_hide && shown.get_untracked() {
       shown.set(false);
     } else if !want_hide && !shown.get_untracked() {
