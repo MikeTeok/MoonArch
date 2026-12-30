@@ -2,3 +2,17 @@
 :root {
   --zen-webview-border-radius: 12px !important;
 }
+
+/* Warm Moon: theme-colored, translucent Zen sidebar media controls card. */
+.zen-media-card {
+  background-color: rgba(42, 39, 63, 0.75) !important;
+  outline: 1px solid rgba(86, 82, 110, 0.65) !important;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.35) !important;
+  backdrop-filter: blur(14px);
+}
+
+/* The original opaque gradient fade would show as a patch on a translucent
+   card; clip the overflowing title without painting an opaque strip. */
+.zen-media-card .zen-media-info-vbox::before {
+  display: none !important;
+}
