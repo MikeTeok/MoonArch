@@ -84,7 +84,7 @@ fn window(
     },
   );
   let percent = move || volume.with(|v| v.as_ref().copied().unwrap_or(0).min(100));
-  let is_muted = move || muted.with(|m| m.unwrap_or(false));
+  let is_muted = move || muted.with(|m| m.unwrap_or(false)) || percent() == 0;
   let fill_h = move || (percent() as f32 / VOLUME_MAX * PILL_H).clamp(0.0, PILL_H);
 
   let pill = Stack::new()
@@ -120,7 +120,7 @@ fn window(
         })
       })
       .size(18)
-      .tint(move || Some(base()))
+      .tint(move || Some(text()))
       .style(move || Style::new().left(6.0).bottom(7.0)),
     );
 

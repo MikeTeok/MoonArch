@@ -629,7 +629,10 @@ fn status(cx: &Cx, scale: f32) -> Row {
 
   let sink = cx.audio().default_sink();
   let volume_glyph = move || {
-    if sink.with(|s| s.as_ref().is_some_and(|s| s.muted)) {
+    if sink.with(|s| {
+      s.as_ref()
+        .is_some_and(|s| s.muted || s.volume_percent == 0)
+    }) {
       GLYPH_VOLUME_MUTED
     } else {
       GLYPH_VOLUME
