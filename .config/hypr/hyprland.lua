@@ -138,6 +138,8 @@ hl.config({
             size      = 3,
             passes    = 3,
             vibrancy  = 0.1696,
+            -- Frost translucent xdg popups such as Crabshell's context menus.
+            popups    = true,
         },
     },
 
