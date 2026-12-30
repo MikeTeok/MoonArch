@@ -2,7 +2,7 @@
 Type=Application
 TryExec=rio
 Exec=rio
-Icon=kitty
+Icon=kitty-warm
 Terminal=false
 Categories=System;TerminalEmulator;
 
