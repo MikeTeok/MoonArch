@@ -291,6 +291,12 @@ hl.bind(mainMod .. " + R", hl.dsp.exec_cmd("~/.cargo/bin/crabshell ipc shell lau
 hl.bind(mainMod .. " + P", hl.dsp.window.pseudo())
 hl.bind(mainMod .. " + J", hl.dsp.layout("togglesplit"))    -- dwindle only
 
+-- Swap the active tiled window with its neighbour in that direction
+hl.bind(mainMod .. " + CTRL + left",  hl.dsp.window.swap({ direction = "left" }))
+hl.bind(mainMod .. " + CTRL + right", hl.dsp.window.swap({ direction = "right" }))
+hl.bind(mainMod .. " + CTRL + up",    hl.dsp.window.swap({ direction = "up" }))
+hl.bind(mainMod .. " + CTRL + down",  hl.dsp.window.swap({ direction = "down" }))
+
 -- Move focus with mainMod + arrow keys
 hl.bind(mainMod .. " + left",  hl.dsp.focus({ direction = "left" }))
 hl.bind(mainMod .. " + right", hl.dsp.focus({ direction = "right" }))
@@ -443,3 +449,4 @@ end
 -- Keybindings added by hypr-keybind-manager
 hl.bind("SUPER + SHIFT + Right", hl.dsp.window.move({ workspace = "r+1" }))
 hl.bind("SUPER + SHIFT + Left", hl.dsp.window.move({ workspace = "r-1" }))
+hl.bind("SUPER + Tab", hl.dsp.focus({ workspace = "r+1" }))
