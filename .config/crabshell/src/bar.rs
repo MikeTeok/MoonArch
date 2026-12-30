@@ -74,7 +74,9 @@ pub fn bar(cx: &Cx, output: &Output) -> PanelWindow {
   let clock_rect = cx.signal(Rect::default());
 
   let players = cx.mpris().players();
-  let music_shown = cx.memo(move || players.with(|all| !all.is_empty()));
+  let music_shown = cx.memo(move || {
+    players.with(|all| all.iter().any(|p| p.status != PlaybackStatus::Stopped))
+  });
 
   let monitor = output.name();
   let cal_open = state::shell(cx).panel(Panel::Calendar);
@@ -201,7 +203,7 @@ pub fn bar(cx: &Cx, output: &Output) -> PanelWindow {
         let b = config::bar();
         let scale = (b.height / 40.0).clamp(0.6, 1.8);
         let left = workspaces(cx, monitor.clone(), scale);
-        let music = music_pill(cx, scale);
+        let (music, music_hover) = music_pill(cx, scale);
         let clock = clock(cx, scale, clock_rect);
         let status = status(cx, scale);
 
@@ -251,10 +253,25 @@ pub fn bar(cx: &Cx, output: &Output) -> PanelWindow {
                           .border(1.0, CLEAR)
                           .color(text())
                           .font(sans(14.0))
+                      } else if music_hover.get() {
+                        let base = shell_bg();
+                        let mixed = base.mix(accent(), 0.18);
+                        let bg = Color::rgba(mixed.r, mixed.g, mixed.b, base.a);
+                        Style::new()
+                          .background(bg)
+                          .radius(b.radius)
+                          .border(1.0, bar_border())
+                          .color(text())
+                          .font(sans(14.0))
                       } else {
                         bar_style()
                       };
-                      st = st.height(b.height.round().max(1.0)).padding(0, up(4.0, scale));
+                      st = st.height(b.height.round().max(1.0)).padding(0, 0);
+                      if f.active {
+                        let center = f.geom.panel.x + f.geom.panel.width / 2.0;
+                        let pill_center = f.geom.closed_x + f.geom.closed_w / 2.0;
+                        st = st.translate((center - pill_center) as f32, 0.0);
+                      }
                       if b.shadow {
                         if f.active {
                           if let Some(shadow) = fading_shadow(f.shadow_factor as f32) {
@@ -348,6 +365,20 @@ pub fn bar(cx: &Cx, output: &Output) -> PanelWindow {
                   Row::new()
                     .geometry(music_rect)
                     .align(Align::Center)
+                    .style(move || {
+                      let f = music_frame.get();
+                      let mut st = Style::new();
+                      if f.active {
+                        let center = f.geom.panel.x + f.geom.panel.width / 2.0;
+                        let pill_center = f.geom.closed_x + f.geom.closed_w / 2.0;
+                        st = st.translate((center - pill_center) as f32, 0.0);
+                      } else if music_hover.get() {
+                        st = st
+                          .background(accent().with_alpha(0.18))
+                          .radius((10.0 * scale).max(4.0));
+                      }
+                      st
+                    })
                     .child(music),
                 ),
             )
@@ -593,54 +624,143 @@ fn pill_button(child: impl Widget + 'static, scale: f32) -> Button {
     .on_right_click(|cx| menus::bar_menu(cx))
 }
 
-/// A small now-playing capsule that opens the music panel.
-fn music_pill(cx: &Cx, scale: f32) -> Row {
+/// Warm Moon's `.music_box`: previous, play/pause, stop, next and the
+/// scrolling track label, all in Nerd Font glyphs on the music pill.
+fn music_pill(cx: &Cx, scale: f32) -> (Row, Signal<bool>) {
   let players = cx.mpris().players();
   let player = cx.memo(move || {
     players.with(|all| {
       all.iter()
         .find(|p| p.status == PlaybackStatus::Playing)
-        .or(all.first())
+        .or_else(|| all.iter().find(|p| p.status != PlaybackStatus::Stopped))
+        .or_else(|| all.first())
         .cloned()
     })
   });
-  let shown = cx.memo(move || player.with(Option::is_some));
-  let title = cx.memo(move || {
-    player.with(|p| {
-      p.as_ref().map_or_else(String::new, |p| {
-        if p.artists.is_empty() {
-          p.title.clone()
-        } else {
-          format!("{} — {}", p.artists.join(", "), p.title)
-        }
-      })
-    })
+  let shown = cx.memo(move || {
+    player.with(|p| p.as_ref().is_some_and(|p| p.status != PlaybackStatus::Stopped))
   });
-  let playing = move || player.with(|p| p.as_ref().is_some_and(|p| p.status == PlaybackStatus::Playing));
-  let icon_sz = isz(15.0, scale);
-  let text_sz = (12.5 * scale).max(8.0);
-  let max_w = (150.0 * scale).max(60.0);
-  Row::new().visible(move || shown.get()).child(
-    pill_button(
-      Row::new()
-        .align(Align::Center)
-        .gap(up(7.0, scale))
-        .child(Icon::new(move || {
-          named(if playing() {
-            "media-playback-start-symbolic"
-          } else {
-            "media-playback-pause-symbolic"
-          })
-        }).size(icon_sz).tint(move || Some(accent())))
-        .child(
-          Text::new(move || title.get())
-            .elide(Elide::End)
-            .style(move || Style::new().font(sans(text_sz)).color(text()).max_width(max_w)),
-        ),
-      scale,
-    )
-    .accessible_name("Music")
-    .on_click(move |cx| state::toggle(cx, Panel::Music)),
+  let title = cx.memo(move || {
+    player.with(|p| p.as_ref().map(music::track_label).unwrap_or_default())
+  });
+  let playing = move || {
+    player.with(|p| {
+      p.as_ref()
+        .is_some_and(|p| p.status == PlaybackStatus::Playing)
+    })
+  };
+  let id = move || player.with(|p| p.as_ref().map(|p| p.id.clone()).unwrap_or_default());
+
+  let bar_h = config::bar().height.round().max(1.0);
+  let side_sz = (20.0 * scale).max(8.0);
+  let play_sz = (14.0 * scale).max(8.0);
+  let text_sz = (14.0 * scale).max(9.0);
+  let item_pad = up(3.0, scale);
+  let control_style = move || Style::new().height(bar_h).padding(0, item_pad).transition(FADE);
+
+  let prev_hover = cx.signal(false);
+  let play_hover = cx.signal(false);
+  let stop_hover = cx.signal(false);
+  let next_hover = cx.signal(false);
+  let label_hover = cx.signal(false);
+
+  let previous = Button::new(
+    Text::new(music::MUSIC_GLYPH_PREVIOUS).style(move || {
+      Style::new()
+        .font(nerd(side_sz))
+        .line_height(1.0)
+        .color(if prev_hover.get() { muted() } else { highlight() })
+    }),
+  )
+  .accessible_name("Previous")
+  .hovered(prev_hover)
+  .style(control_style)
+  .pressed_style(move || Style::new().scale(0.95))
+  .on_click(move |cx| {
+    let id = id();
+    cx.mpris().previous(&id);
+  });
+
+  let play = Button::new(
+    Text::new(move || {
+      (if playing() {
+        music::MUSIC_GLYPH_PAUSE
+      } else {
+        music::MUSIC_GLYPH_PLAY
+      })
+      .to_owned()
+    })
+    .style(move || {
+      Style::new()
+        .font(nerd(play_sz))
+        .line_height(1.0)
+        .color(if play_hover.get() { muted() } else { info() })
+    }),
+  )
+  .accessible_name("Play or pause")
+  .hovered(play_hover)
+  .style(control_style)
+  .pressed_style(move || Style::new().scale(0.95))
+  .on_click(move |cx| cx.mpris().play_pause(&id()));
+
+  let stop = Button::new(
+    Text::new(music::MUSIC_GLYPH_STOP).style(move || {
+      Style::new()
+        .font(nerd(play_sz))
+        .line_height(1.0)
+        .color(if stop_hover.get() { muted() } else { danger() })
+    }),
+  )
+  .accessible_name("Stop")
+  .hovered(stop_hover)
+  .style(control_style)
+  .pressed_style(move || Style::new().scale(0.95))
+  .on_click(move |cx| cx.mpris().stop(&id()));
+
+  let next = Button::new(
+    Text::new(music::MUSIC_GLYPH_NEXT).style(move || {
+      Style::new()
+        .font(nerd(side_sz))
+        .line_height(1.0)
+        .color(if next_hover.get() { muted() } else { highlight() })
+    }),
+  )
+  .accessible_name("Next")
+  .hovered(next_hover)
+  .style(control_style)
+  .pressed_style(move || Style::new().scale(0.95))
+  .on_click(move |cx| {
+    let id = id();
+    cx.mpris().next(&id);
+  });
+
+  let max_w = (180.0 * scale).max(40.0);
+  let label = Button::new(music::scroll_title(
+    cx,
+    title,
+    playing,
+    max_w,
+    music::MARQUEE_GAP * scale,
+    bar_h,
+    text_sz,
+  ))
+  .accessible_name("Music")
+  .hovered(label_hover)
+  .style(move || Style::new().height(bar_h).padding(0, item_pad).transition(FADE))
+  .on_right_click(|cx| menus::bar_menu(cx))
+  .on_click(move |cx| state::toggle(cx, Panel::Music));
+
+  (
+    Row::new()
+      .align(Align::Center)
+      .visible(move || shown.get())
+      .padding(0, up(16.0, scale))
+      .child(previous)
+      .child(play)
+      .child(stop)
+      .child(next)
+      .child(label),
+    label_hover,
   )
 }
 

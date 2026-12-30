@@ -112,14 +112,17 @@ pub struct DrawerFrame {
   pub shadow_factor: f64,
 }
 
-pub fn drawer_layout(
+#[allow(clippy::too_many_arguments)]
+fn drawer_layout_inner(
   b: config::BarPrefs,
   window_width: f64,
   closed: Rect,
   single: Rect,
   content_w: f64,
   content_h: f64,
+  pad_x: f64,
   progress: f64,
+  centered: bool,
 ) -> PanelGeom {
   let split = b.split;
   let vgap = b.vertical_gap.round().max(0.0) as f64;
@@ -134,6 +137,8 @@ pub fn drawer_layout(
   };
   let closed_x = if closed.width > 1.0 {
     closed.x as f64
+  } else if centered {
+    (width - 150.0) / 2.0
   } else {
     (width - closed_w) / 2.0
   };
@@ -141,18 +146,23 @@ pub fn drawer_layout(
 
   let p = progress.clamp(0.0, 1.0);
   let available = (width - 8.0).max(1.0);
-  let full_w = (content_w + 16.0)
+  let full_w = (content_w + 2.0 * pad_x)
     .max(280.0_f64.min(available))
     .max(closed_w + 24.0)
     .min(available);
-  // Split layout: grow the panel out of the pill's own width, centered on
-  // the same anchor, in step with its downward slide.
+  // Split layout: grow the panel out of the pill's own width, in step with
+  // its downward slide. Calendar cards center on the date pill; music cards
+  // keep their left edge aligned with the music bar, like Warm Moon.
   let panel_w = if split {
     closed_w + (full_w - closed_w) * p
   } else {
     full_w
   };
-  let panel_x = (anchor_x - panel_w / 2.0).clamp(0.0, (width - panel_w).max(0.0));
+  let panel_x = if centered {
+    (anchor_x - panel_w / 2.0).clamp(0.0, (width - panel_w).max(0.0))
+  } else {
+    closed_x.clamp(0.0, (width - panel_w).max(0.0))
+  };
   let content_x = panel_x + (panel_w - content_w) / 2.0;
   let content_y = vgap + bar_h + PANEL_GAP;
   let panel_y = vgap;
@@ -193,6 +203,38 @@ pub fn drawer_layout(
   }
 }
 
+/// Drawer layout centered on the closed pill (the calendar).
+pub fn drawer_layout(
+  b: config::BarPrefs,
+  window_width: f64,
+  closed: Rect,
+  single: Rect,
+  content_w: f64,
+  content_h: f64,
+  pad_x: f64,
+  progress: f64,
+) -> PanelGeom {
+  drawer_layout_inner(
+    b, window_width, closed, single, content_w, content_h, pad_x, progress, true,
+  )
+}
+
+/// Drawer layout whose left edge anchors to the closed pill (the music bar).
+pub fn drawer_layout_left(
+  b: config::BarPrefs,
+  window_width: f64,
+  closed: Rect,
+  single: Rect,
+  content_w: f64,
+  content_h: f64,
+  pad_x: f64,
+  progress: f64,
+) -> PanelGeom {
+  drawer_layout_inner(
+    b, window_width, closed, single, content_w, content_h, pad_x, progress, false,
+  )
+}
+
 fn layout(
   b: config::BarPrefs,
   window_width: f64,
@@ -202,7 +244,7 @@ fn layout(
   progress: f64,
 ) -> PanelGeom {
   let closed = if b.split { center } else { clock };
-  drawer_layout(b, window_width, closed, single, CONTENT_W, CONTENT_H, progress)
+  drawer_layout(b, window_width, closed, single, CONTENT_W, CONTENT_H, 8.0, progress)
 }
 
 /// Builds the reactive calendar state for one output and returns its frame
