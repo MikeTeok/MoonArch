@@ -643,17 +643,17 @@ fn build_card(
                 .size(icon_size),
             )
             .child(Row::new().style(move || {
-              let focused = toplevels
+              let running = toplevels
                 .list()
                 .get()
                 .iter()
-                .any(|t| t.activated && dot_ident.matches(&t.app_id));
+                .any(|t| dot_ident.matches(&t.app_id));
               Style::new()
                 .width(dot_w)
                 .height(dot_h)
                 .radius(dot_h / 2.0)
                 .background(WHITE)
-                .opacity(if focused { 1.0 } else { 0.0 })
+                .opacity(if running { 1.0 } else { 0.0 })
                 .shadow(Shadow::new(0.0, 0.0, 8.0, WHITE.with_alpha(0.55)))
                 .transition(glow_t)
             })),
