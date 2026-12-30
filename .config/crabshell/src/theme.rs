@@ -102,7 +102,7 @@ pub fn on_accent() -> Color {
 /// and lock pill so they always match.
 pub fn shell_bg() -> Color {
     let b = pal().base;
-    let opacity = config::opacity().clamp(20.0, 100.0) / 100.0;
+    let opacity = config::opacity().clamp(0.0, 100.0) / 100.0;
     Color::rgba(b.r, b.g, b.b, (opacity * 255.0).round() as u8)
 }
 pub fn bar_border() -> Color {

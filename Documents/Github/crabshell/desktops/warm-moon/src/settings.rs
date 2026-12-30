@@ -1236,7 +1236,7 @@ fn theme_page(cx: &Cx) -> Column {
     cx,
     "Background opacity",
     "Shared by the bar, dock and every shell panel",
-    20.0,
+    0.0,
     100.0,
     1.0,
     |v| format!("{:.0}%", v),

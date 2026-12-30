@@ -536,7 +536,7 @@ pub fn set_palette(palette: Palette) {
 }
 
 pub fn set_opacity(opacity: f32) {
-  update(|p| p.opacity = opacity.clamp(20.0, 100.0));
+  update(|p| p.opacity = opacity.clamp(0.0, 100.0));
 }
 
 pub fn set_bar(bar: BarPrefs) {
