@@ -343,9 +343,29 @@ pub fn bar(cx: &Cx, output: &Output) -> PanelWindow {
     )
 }
 
+/// How long the active workspace pill takes to slide between workspaces,
+/// and the points in that slide where the liquid's head and tail move,
+/// matching Warm Moon's bar animation.
+const WORKSPACE_SLIDE_MS: u32 = 360;
+const WORKSPACE_GOO_LEAD: f32 = 0.66;
+const WORKSPACE_GOO_TAIL_START: f32 = 0.34;
+
+/// Warm Moon's `ease_in_out_cubic` for the workspace slide.
+fn ease_in_out_cubic(t: f32) -> f32 {
+  let t = t.clamp(0.0, 1.0);
+  if t < 0.5 {
+    4.0 * t * t * t
+  } else {
+    let f = -2.0 * t + 2.0;
+    1.0 - f * f * f / 2.0
+  }
+}
+
 /// Existing workspaces on this monitor as dots; the active one stretches
-/// into a pill in the accent colour.
-fn workspaces(cx: &Cx, monitor: String, scale: f32) -> Row {
+/// into a pill in the accent colour. The pill slides between workspaces with
+/// Warm Moon's liquid head/tail timing and overshoot while keeping the pill
+/// shape.
+fn workspaces(cx: &Cx, monitor: String, scale: f32) -> Stack {
   let all = cx.hyprland().workspaces_on(&monitor);
   let mine = cx.memo(move || {
     let mut mine: Vec<_> = all.with(|all| all.iter().filter(|w| !w.is_special()).cloned().collect());
@@ -353,43 +373,133 @@ fn workspaces(cx: &Cx, monitor: String, scale: f32) -> Row {
     mine
   });
   let dot_h = (8.0 * scale).round().max(4.0);
+  let dot_w = 8.0 * scale;
   let dot_r = (dot_h / 2.0).max(2.0);
-  Row::new().gap(up(2.0, scale)).align(Align::Center).children_keyed(
-    move || mine.get(),
-    |w| w.name.clone(),
-    move |_cx, ws| {
-      let active = move || ws.with(|w| w.active);
-      let urgent = move || ws.with(|w| w.urgent);
-      Button::new(
-        Row::new().style(move || {
-          Style::new()
-            .height(dot_h)
-            .width(if active() { 20.0 * scale } else { 8.0 * scale })
-            .radius(dot_r)
-            .background(if urgent() {
-              danger()
-            } else if active() {
-              accent()
-            } else {
-              faint()
-            })
-            .transition(Transition::new(180).easing(Easing::Bezier(0.2, 0.8, 0.2, 1.0)))
-        }),
-      )
-      .accessible_name(move || format!("Workspace {}", ws.with(|w| w.name.clone())))
-      .style(move || Style::new().padding(up(6.0, scale), up(5.0, scale)))
-      .hover_style(move || Style::new().background(hover()).radius((10.0 * scale).max(4.0)))
-      .on_right_click(|cx| menus::bar_menu(cx))
-      .on_click(move |cx| {
-        let ws = ws.get_untracked();
-        let target = match ws.number() {
-          Some(n) => n.to_string(),
-          None => format!("name:{}", ws.name),
-        };
-        cx.hyprland().focus_workspace(&target);
-      })
-    },
-  )
+  let pill_w = 20.0 * scale;
+  let half_pill = pill_w / 2.0;
+  let slot_w = 20.0 * scale;
+  let outer_pad = up(5.0, scale);
+  let outer = outer_pad as f32;
+  let pad_v = up(6.0, scale);
+  let ws_h = dot_h + 2.0 * pad_v as f32;
+
+  let initial = mine
+    .get_untracked()
+    .iter()
+    .position(|w| w.active)
+    .unwrap_or(0) as f32;
+  let from = cx.signal(initial);
+  let to = cx.signal(initial);
+  let slide = cx.animation_controller(Transition::new(WORKSPACE_SLIDE_MS).easing(Easing::Linear));
+  let progress = slide.progress();
+  cx.effect(move || {
+    let Some(index) = mine.with(|list| list.iter().position(|w| w.active)) else {
+      return;
+    };
+    let index = index as f32;
+    let target = to.get_untracked();
+    if (index - target).abs() <= 0.001 {
+      return;
+    }
+    let p = progress.get_untracked().clamp(0.0, 1.0);
+    let start = from.get_untracked();
+    let current = start + (target - start) * ease_in_out_cubic(p);
+    from.set(current);
+    to.set(index);
+    slide.seek(0.0);
+    slide.play();
+  });
+
+  let paint = Canvas::new(move |pen| {
+    let list = mine.get();
+    if list.is_empty() {
+      return;
+    }
+    let max_i = (list.len() - 1) as f32;
+    let from_i = from.get().clamp(0.0, max_i);
+    let to_i = to.get().clamp(0.0, max_i);
+    let center_x = |index: f32| outer + slot_w * (index + 0.5);
+    let from_x = center_x(from_i);
+    let to_x = center_x(to_i);
+    let delta = to_x - from_x;
+    let direction = if delta < 0.0 { -1.0 } else { 1.0 };
+    let p = progress.get().clamp(0.0, 1.0);
+    let lead = ease_in_out_cubic((p / WORKSPACE_GOO_LEAD).min(1.0));
+    let trail = if p <= WORKSPACE_GOO_TAIL_START {
+      0.0
+    } else {
+      ease_in_out_cubic(((p - WORKSPACE_GOO_TAIL_START) / (1.0 - WORKSPACE_GOO_TAIL_START)).min(1.0))
+    };
+    let overshoot =
+      0.10 * delta.abs().min(40.0 * scale) * (std::f32::consts::PI * p).sin();
+    let head_from = from_x + direction * half_pill;
+    let head_to = to_x + direction * half_pill;
+    let tail_from = from_x - direction * half_pill;
+    let tail_to = to_x - direction * half_pill;
+    let head_x = head_from + (head_to - head_from) * lead + direction * overshoot;
+    let tail_x = tail_from + (tail_to - tail_from) * trail;
+    let pill_left = head_x.min(tail_x);
+    let pill_right = head_x.max(tail_x);
+    let cy = ws_h / 2.0;
+
+    // Every workspace has a dot under the active pill, so when the pill
+    // leaves one workspace its dot is already there and the destination
+    // dot is covered as the liquid arrives.
+    for (i, ws) in list.iter().enumerate() {
+      let cx = center_x(i as f32);
+      let color = if ws.urgent { danger() } else { faint() };
+      let dot = Path::rounded_rect(
+        Rect::new(cx - dot_w / 2.0, cy - dot_h / 2.0, dot_w, dot_h),
+        dot_r,
+      );
+      pen.fill(&dot, color);
+    }
+
+    let active_color = list.iter().find(|w| w.active).map_or_else(accent, |w| {
+      if w.urgent { danger() } else { accent() }
+    });
+    let width = (pill_right - pill_left).max(0.0);
+    if width > 0.01 {
+      let pill = Path::rounded_rect(
+        Rect::new(pill_left, cy - dot_h / 2.0, width, dot_h),
+        dot_r,
+      );
+      pen.fill(&pill, active_color);
+    }
+  });
+
+  let buttons = Row::new()
+    .align(Align::Center)
+    .padding(0, outer_pad)
+    .children_keyed(
+      move || mine.get(),
+      |w| w.name.clone(),
+      move |_cx, ws| {
+        Button::new(Row::new())
+          .accessible_name(move || format!("Workspace {}", ws.with(|w| w.name.clone())))
+          .style(move || Style::new().width(slot_w).height(ws_h))
+          .hover_style(move || Style::new().background(hover()).radius((10.0 * scale).max(4.0)))
+          .on_right_click(|cx| menus::bar_menu(cx))
+          .on_click(move |cx| {
+            let ws = ws.get_untracked();
+            let target = match ws.number() {
+              Some(n) => n.to_string(),
+              None => format!("name:{}", ws.name),
+            };
+            cx.hyprland().focus_workspace(&target);
+          })
+      },
+    );
+
+  Stack::new()
+    .style(move || {
+      let count = mine.with(|list| list.len().max(1)) as f32;
+      Style::new()
+        .width(2.0 * outer + count * slot_w)
+        .height(ws_h)
+    })
+    .child(buttons)
+    .child(paint)
 }
 
 fn pill_button(child: impl Widget + 'static, scale: f32) -> Button {
