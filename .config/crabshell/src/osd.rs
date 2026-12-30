@@ -94,7 +94,7 @@ fn window(
       .height(PILL_H)
       .radius(PILL_RADIUS)
       .background(shell_bg())
-      .border(1.0, bar_border())
+      .border(1.0, border().with_alpha(0.5))
       .shadow(SHADOW)
       .clip(true)
       .translate(offset.get(), 0.0))
