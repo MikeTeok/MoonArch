@@ -62,18 +62,34 @@ pub const CONTROL: Reveal = Reveal::slide(Edge::Top)
   .enter(Transition::new(420).easing(FLUID))
   .exit(Transition::new(420).easing(Easing::InOutQuart));
 
-type Build = fn(&Cx, &Output, Signal<bool>) -> PanelWindow;
+type Build = Box<dyn Fn(&Cx, &Output, Signal<bool>) -> Vec<PanelWindow>>;
 
 pub fn host(cx: &Cx) {
   let sh = state::shell(cx);
   // The calendar is not a popover: it expands out of the bar's date pill
   // inside the bar's own window, driven by `calendar::controller` there.
   let panels: [(Panel, Build, Reveal); 5] = [
-    (Panel::Launcher, launcher::panel, RISE),
-    (Panel::Control, cc::panel, CONTROL),
-    (Panel::Music, music::panel, DROP),
-    (Panel::Settings, settings::panel, DROP),
-    (Panel::Session, session::panel, DROP),
+    (
+      Panel::Launcher,
+      Box::new(|cx, output, open| vec![launcher::panel(cx, output, open)]),
+      RISE,
+    ),
+    (Panel::Control, Box::new(cc::panel), CONTROL),
+    (
+      Panel::Music,
+      Box::new(|cx, output, open| vec![music::panel(cx, output, open)]),
+      DROP,
+    ),
+    (
+      Panel::Settings,
+      Box::new(|cx, output, open| vec![settings::panel(cx, output, open)]),
+      DROP,
+    ),
+    (
+      Panel::Session,
+      Box::new(|cx, output, open| vec![session::panel(cx, output, open)]),
+      DROP,
+    ),
   ];
   for (which, build, reveal) in panels {
     let open = sh.panel(which);

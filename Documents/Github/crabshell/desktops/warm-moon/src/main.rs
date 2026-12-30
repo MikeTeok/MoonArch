@@ -62,6 +62,7 @@ fn main() {
       locked,
       dock_restart: cx.signal(0_u32),
       settings_tab: cx.signal(0_usize),
+      control_tab: cx.signal(state::ControlTab::Wifi),
     };
     cx.provide(sh);
 

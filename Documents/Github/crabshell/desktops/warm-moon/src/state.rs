@@ -16,6 +16,24 @@ pub enum Panel {
   Session,
 }
 
+/// The page the control center opens on, matching Warm Moon's bar glyphs.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ControlTab {
+  Wifi,
+  Sound,
+  Bluetooth,
+}
+
+impl ControlTab {
+  pub fn index(self) -> f32 {
+    match self {
+      ControlTab::Wifi => 0.0,
+      ControlTab::Sound => 1.0,
+      ControlTab::Bluetooth => 2.0,
+    }
+  }
+}
+
 /// Each panel's IPC name, in `Panel` order: `crabshell ipc launcher toggle`.
 pub const PANELS: [&str; 6] = [
   "launcher",
@@ -39,6 +57,8 @@ pub struct Shell {
   pub dock_restart: Signal<u32>,
   /// Selected page in the Settings panel.
   pub settings_tab: Signal<usize>,
+  /// Selected page in the Control Center.
+  pub control_tab: Signal<ControlTab>,
 }
 
 impl Shell {
@@ -72,6 +92,21 @@ pub fn toggle(cx: &Cx, which: Panel) {
 
 pub fn open(cx: &Cx, which: Panel) {
   shell(cx).only(which, true);
+}
+
+/// Opens the Control Center on `tab`, or switches to that tab when it is
+/// already open; clicking the glyph for the already-selected tab closes it,
+/// matching Warm Moon's toggle.
+pub fn toggle_control(cx: &Cx, tab: ControlTab) {
+  let sh = shell(cx);
+  let control = sh.panel(Panel::Control);
+  if control.get_untracked() && sh.control_tab.get_untracked() == tab {
+    control.set(false);
+  } else {
+    sh.close_all();
+    sh.control_tab.set(tab);
+    control.set(true);
+  }
 }
 
 /// Opens the Settings panel on `tab` (0 Apps, 1 Appearance, 2 Animation,

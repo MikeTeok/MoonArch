@@ -3,7 +3,7 @@
 //! Uses Crabshell's native Network, Bluetooth and Audio services.
 
 use crate::panels;
-use crate::state::{self, Panel};
+use crate::state::{self, ControlTab as Tab, Panel};
 use crate::theme::*;
 use crabshell::prelude::*;
 use std::collections::HashSet;
@@ -23,27 +23,12 @@ fn row_selected() -> Color {
   accent().with_alpha(0.13)
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Tab {
-  Wifi,
-  Sound,
-  Bluetooth,
-}
-
-impl Tab {
-  fn index(self) -> f32 {
-    match self {
-      Tab::Wifi => 0.0,
-      Tab::Sound => 1.0,
-      Tab::Bluetooth => 2.0,
-    }
-  }
-}
-
-pub fn panel(cx: &Cx, output: &Output, open: Signal<bool>) -> PanelWindow {
+pub fn panel(cx: &Cx, output: &Output, open: Signal<bool>) -> Vec<PanelWindow> {
   let rect = cx.signal(Rect::default());
-  let tab = cx.signal(Tab::Wifi);
-  let from = cx.signal(Tab::Wifi);
+  // Shared with the bar glyphs so clicking Wi-Fi, Volume or Bluetooth opens
+  // the Control Center directly on that page.
+  let tab = state::shell(cx).control_tab;
+  let from = cx.signal(tab.get_untracked());
   // The tab index eased from the old page to the new one; the indicator
   // slides on it and each page fades/slides in proportion to its distance.
   let slide = cx.animate(move || tab.get().index(), OPEN);
@@ -75,7 +60,43 @@ pub fn panel(cx: &Cx, output: &Output, open: Signal<bool>) -> PanelWindow {
         ),
     );
 
-  panels::top_right_blur(cx, open, output, card, rect, 18.0, panels::CONTROL)
+  // Warm Moon's bar stays live while the Control Center is open, so clicking
+  // another status glyph can switch sections directly. Do not grab the
+  // pointer, and use a click catcher that leaves the bar strip free to the
+  // bar while dismissing the panel on clicks anywhere below it.
+  let no_grab = cx.signal(false);
+  let main = panels::top_right_blur(cx, open, output, card, rect, 18.0, panels::CONTROL)
+    .focus_grab(no_grab);
+  let info = cx.output_info(output.name());
+  let catcher_mask = move || {
+    let top_strip = panels::top().max(0) as u32;
+    let (w, h) = info.with(|i| {
+      i.as_ref()
+        .map_or((1920, 1080), |i| (i.width, i.height))
+    });
+    Some(Region::rect(
+      0,
+      top_strip as i32,
+      w,
+      h.saturating_sub(top_strip).max(1),
+    ))
+  };
+  let catcher = PanelWindow::new(output)
+    .anchors(Edge::Top | Edge::Bottom | Edge::Left | Edge::Right)
+    .exclusive_zone(-1)
+    .layer(Layer::Top)
+    .namespace("warm-moon-control-catcher")
+    .keyboard_focus(KeyboardFocus::None)
+    .focus_grab(no_grab)
+    .mask(catcher_mask)
+    .child(
+      Button::new(Stack::new())
+        .style(Style::new().left(0.0).right(0.0).top(0.0).bottom(0.0))
+        .cursor(CursorShape::Default)
+        .accessible_name("Close Control Center")
+        .on_any_press(move |_, _| open.set(false)),
+    );
+  vec![catcher, main]
 }
 
 /// One page of the tab stack: stays mounted while it is either the

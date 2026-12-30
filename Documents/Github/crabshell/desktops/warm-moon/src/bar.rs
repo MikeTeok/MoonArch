@@ -656,6 +656,7 @@ fn status(cx: &Cx, scale: f32) -> Row {
   // every gap between the four status glyphs is the same 12 px on screen.
   let volume_pad_left = pad_h + up(5.0, scale);
   let power_pad_left = up(4.0, scale);
+  let power_pad_right = pad_h + up(6.0, scale);
   let radius = (10.0 * scale).max(4.0);
   let button_style = move || Style::new().padding(pad_v, pad_h).radius(radius).transition(FADE);
 
@@ -672,7 +673,7 @@ fn status(cx: &Cx, scale: f32) -> Row {
   .style(button_style)
   .pressed_style(move || Style::new().scale(0.95))
   .on_right_click(|cx| menus::bar_menu(cx))
-  .on_click(move |cx| state::toggle(cx, Panel::Control));
+  .on_click(move |cx| state::toggle_control(cx, state::ControlTab::Wifi));
 
   let volume = Button::new(
     Text::new(move || volume_glyph().to_owned()).style(move || {
@@ -695,7 +696,7 @@ fn status(cx: &Cx, scale: f32) -> Row {
   .on_scroll(|cx, steps| cx.audio().change_volume(steps * 5))
   .on_middle_click(|cx| cx.audio().toggle_mute())
   .on_right_click(|cx| menus::bar_menu(cx))
-  .on_click(move |cx| state::toggle(cx, Panel::Control));
+  .on_click(move |cx| state::toggle_control(cx, state::ControlTab::Sound));
 
   let bluetooth = Button::new(
     Text::new(GLYPH_BLUETOOTH).style(move || {
@@ -710,7 +711,7 @@ fn status(cx: &Cx, scale: f32) -> Row {
   .style(button_style)
   .pressed_style(move || Style::new().scale(0.95))
   .on_right_click(|cx| menus::bar_menu(cx))
-  .on_click(move |cx| state::toggle(cx, Panel::Control));
+  .on_click(move |cx| state::toggle_control(cx, state::ControlTab::Bluetooth));
 
   let controls = Row::new()
     .align(Align::Center)
@@ -764,6 +765,7 @@ fn status(cx: &Cx, scale: f32) -> Row {
     Style::new()
       .padding(pad_v, pad_h)
       .padding_left(power_pad_left)
+      .padding_right(power_pad_right)
       .radius(radius)
       .transition(FADE)
   })
