@@ -2,7 +2,7 @@
 Type=Application
 TryExec=rio
 Exec=rio
-Icon=com.mitchellh.ghostty
+Icon=gnome-terminal
 Terminal=false
 Categories=System;TerminalEmulator;
 
