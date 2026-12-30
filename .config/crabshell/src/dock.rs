@@ -643,13 +643,15 @@ fn build_card(
                 .size(icon_size),
             )
             .child(Row::new().style(move || {
-              let running = toplevels
-                .list()
-                .get()
+              let windows = toplevels.list().get();
+              let running = windows
                 .iter()
                 .any(|t| dot_ident.matches(&t.app_id));
+              let focused = windows
+                .iter()
+                .any(|t| t.activated && dot_ident.matches(&t.app_id));
               Style::new()
-                .width(dot_w)
+                .width(if focused { dot_w } else { dot_h })
                 .height(dot_h)
                 .radius(dot_h / 2.0)
                 .background(WHITE)
