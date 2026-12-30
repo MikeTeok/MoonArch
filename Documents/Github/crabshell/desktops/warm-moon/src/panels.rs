@@ -161,7 +161,9 @@ pub fn sliding_region(
       return None;
     }
     let hidden = 1.0 - shown.get();
-    let body_h = r.height + (PAD_TOP + PAD_BOTTOM) as f32;
+    // The popover translates the whole padded body by its height. The card
+    // starts r.y below the window top, with PAD_BOTTOM below it.
+    let body_h = r.height + r.y + PAD_BOTTOM as f32;
     let dy = match slide {
       Slide::Top => -hidden * body_h,
       Slide::Bottom => hidden * body_h,
@@ -247,20 +249,23 @@ pub fn top_right_blur(
 ) -> PanelWindow {
   base(output)
     .anchors(Edge::Top | Edge::Right)
-    .margins(move || Margins::new((top() - PAD_TOP as i32).max(0), 0, 0, 0))
+    .margins(move || Margins::new(0, 0, 0, 0))
     .blur(sliding_region(cx, open, rect, Slide::Top, reveal, radius))
     .mask(sliding_region(cx, open, rect, Slide::Top, reveal, radius))
     .child(
       Row::new()
         .justify(Justify::End)
         .align(Align::Start)
-        .style(
+        .style(move || {
+          // Start the window at the screen's top edge so the panel slides
+          // in and out from there rather than from a gap below it; the top
+          // padding keeps the resting card below the bar.
           Style::new()
-            .padding_top(PAD_TOP)
+            .padding_top(top().max(0) as u32)
             .padding_bottom(PAD_BOTTOM)
             .padding_left(PAD_SIDE)
-            .padding_right(PAD_RIGHT),
-        )
+            .padding_right(PAD_RIGHT)
+        })
         .child(content),
     )
 }
