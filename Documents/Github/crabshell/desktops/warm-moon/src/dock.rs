@@ -12,6 +12,87 @@ use crate::theme::*;
 use crabshell::prelude::*;
 use std::time::Duration;
 
+/// Desktop-entry aliases that identify an application's compositor windows.
+#[derive(Clone)]
+struct AppMatch {
+  aliases: Vec<String>,
+}
+
+impl AppMatch {
+  fn new(entry: &DesktopEntry) -> Self {
+    let mut aliases: Vec<String> = Vec::new();
+    let mut add = |value: &str| {
+      let value = value
+        .trim()
+        .trim_end_matches(".desktop")
+        .to_ascii_lowercase();
+      if !value.is_empty() && !aliases.contains(&value) {
+        aliases.push(value);
+      }
+    };
+    add(&entry.id);
+    if let Some(last) = entry.id.rsplit('.').next() {
+      add(last);
+    }
+    add(&entry.startup_wm_class);
+    if let Some(program) = entry.command.first() {
+      let basename = std::path::Path::new(program)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or(program);
+      add(basename);
+    }
+    AppMatch { aliases }
+  }
+
+  fn matches(&self, app_id: &str) -> bool {
+    let app_id = app_id
+      .trim()
+      .trim_end_matches(".desktop")
+      .to_ascii_lowercase();
+    if app_id.is_empty() {
+      return false;
+    }
+    if self.aliases.iter().any(|alias| alias == &app_id) {
+      return true;
+    }
+    // Some windows carry a reverse-DNS app id while the desktop entry is
+    // named only by the application, such as org.mozilla.firefox / firefox.
+    let last = app_id.rsplit('.').next().unwrap_or(&app_id);
+    self.aliases.iter().any(|alias| alias == last)
+  }
+}
+
+/// Plank's zoom geometry for one icon: returns its scale, horizontal shift
+/// away from the pointer and the lift weight, all driven by cursor distance.
+fn zoom_at(
+  cursor_x: Option<f32>,
+  center_x: f32,
+  icon: f32,
+  zoom_amount: f32,
+  progress: f32,
+) -> (f32, f32, f32) {
+  let progress = progress.clamp(0.0, 1.0);
+  let Some(cursor_x) = cursor_x else {
+    return (1.0, 0.0, 0.0);
+  };
+  if progress <= 0.0 {
+    return (1.0, 0.0, 0.0);
+  }
+  let zoom_pct = 1.0 + zoom_amount.clamp(0.0, 80.0) / 100.0;
+  let zoom_in = 1.0 + (zoom_pct - 1.0) * progress;
+  let zoom_span = (icon * zoom_pct).max(1.0);
+  let delta = cursor_x - center_x;
+  let offset = delta.abs().min(zoom_span);
+  let offset_percent = (offset / zoom_span).min(1.0);
+  let shift = if delta > 0.0 { -offset } else { offset }
+    * (zoom_in - 1.0)
+    * (1.0 - offset_percent / 3.0);
+  let weight = 1.0 - offset_percent * offset_percent;
+  let scale = 1.0 + weight * (zoom_in - 1.0);
+  (scale, shift, weight * progress)
+}
+
 pub fn dock(cx: &Cx, output: &Output) -> PanelWindow {
   let rect = cx.signal(Rect::default());
   let sh = state::shell(cx);
@@ -36,7 +117,8 @@ pub fn dock(cx: &Cx, output: &Output) -> PanelWindow {
   // app id is matched against every toplevel of that app on the same
   // workspace, using the compositor's toplevel rectangles.
   let info = cx.output_info(output.name());
-  let toplevels = cx.toplevels().list();
+  let toplevels = cx.toplevels();
+  let toplevel_list = toplevels.list();
   let workspaces = cx.hyprland().workspaces();
   let overlaps = cx.memo(move || {
     let r = rect.get();
@@ -53,7 +135,7 @@ pub fn dock(cx: &Cx, output: &Output) -> PanelWindow {
     let win_top = out_h - h;
     let (dx0, dy0) = (r.x, win_top + r.y);
     let (dx1, dy1) = (dx0 + r.width, dy0 + r.height);
-    let list = toplevels.get();
+    let list = toplevel_list.get();
     let Some(active) = list.iter().find(|t| t.activated) else {
       return false;
     };
@@ -85,6 +167,10 @@ pub fn dock(cx: &Cx, output: &Output) -> PanelWindow {
   // bottom strip under the dock.
   let inside = cx.signal(false);
   let shown = cx.signal(true);
+  // Pointer position in the sensor's own coordinates, shared with the cards
+  // so zoom follows the cursor continuously across the whole dock height.
+  let pointer: Signal<Option<Point>> = cx.signal(None);
+  let sensor_rect = cx.signal(Rect::default());
   cx.effect(move || {
     let want_hide = overlaps.get() && !inside.get();
     if want_hide && shown.get_untracked() {
@@ -156,15 +242,6 @@ pub fn dock(cx: &Cx, output: &Output) -> PanelWindow {
         .collect::<Vec<_>>()
     })
   });
-  let active_app = cx.memo(move || {
-    toplevels
-      .get()
-      .into_iter()
-      .find(|t| t.activated)
-      .map(|t| t.app_id.to_lowercase())
-  });
-  let hover: Signal<Option<i64>> = cx.signal(None);
-
   let key = cx.memo(move || {
     format!(
       "{:?}|{:?}|{:?}|{}",
@@ -191,12 +268,13 @@ pub fn dock(cx: &Cx, output: &Output) -> PanelWindow {
         build_card(
           cx,
           rect,
-          hover,
+          sensor_rect,
+          pointer,
           apps,
-          active_app,
           fade,
           inside,
           shown,
+          toplevels,
         )
       },
     );
@@ -207,6 +285,8 @@ pub fn dock(cx: &Cx, output: &Output) -> PanelWindow {
     .accessible_name("Dock")
     .cursor(CursorShape::Default)
     .hovered(inside)
+    .pointer_position(pointer)
+    .geometry(sensor_rect)
     .style(move || Style::new().height(win_h() as f32).padding(0, 0))
     .on_right_click(|cx| menus::dock_menu(cx));
 
@@ -230,14 +310,15 @@ pub fn dock(cx: &Cx, output: &Output) -> PanelWindow {
 
 #[allow(clippy::too_many_arguments)]
 fn build_card(
-  _cx: &Cx,
+  cx: &Cx,
   rect: Signal<Rect>,
-  hover: Signal<Option<i64>>,
+  sensor_rect: Signal<Rect>,
+  pointer: Signal<Option<Point>>,
   apps: Memo<Vec<DesktopEntry>>,
-  active_app: Memo<Option<String>>,
   fade: ReadSignal<f32>,
-  _inside: Signal<bool>,
-  _shown: Signal<bool>,
+  inside: Signal<bool>,
+  shown: Signal<bool>,
+  toplevels: Toplevels,
 ) -> Button {
   let d = config::dock();
   let m = config::dock_metrics();
@@ -255,7 +336,6 @@ fn build_card(
   let move_t = Transition::new(move_ms).easing(Easing::Bezier(0.2, 0.8, 0.2, 1.0));
   let glow_t = Transition::new(glow_ms);
   let bounce_t = Transition::new((bounce_ms / 2).max(1));
-  let click_scale = 0.9;
   let lift_amount = -12.0 * scale.clamp(0.7, 1.8);
   let bounce_height = 16.0 * scale.clamp(0.7, 1.8);
   let dot_h = (icon_f * 0.09).round().max(3.0);
@@ -273,7 +353,25 @@ fn build_card(
   let side_icon = (icon_f * 0.55).round().max(14.0) as u32;
   let side_pad = ((icon_f * 0.22) * gap_scale).round() as u32;
   let side_radius = (m.radius * 0.7).max(6.0);
-  let _ = click_scale;
+
+  // Global zoom envelope: fades in when the pointer enters the dock hover
+  // region and out when it leaves, while the per-icon spread follows the
+  // pointer continuously. Keep the last cursor x while the pointer is away
+  // so the exit animation zooms back down in place instead of snapping.
+  let zoom_progress = cx.animate(
+    move || if inside.get() && shown.get() { 1.0_f32 } else { 0.0_f32 },
+    zoom_t,
+  );
+  let cursor_x: Signal<Option<f32>> = cx.signal(None);
+  cx.effect(move || {
+    if inside.get()
+      && shown.get()
+      && let Some(p) = pointer.get()
+    {
+      cursor_x.set(Some(sensor_rect.get().x + p.x));
+    }
+  });
+  let glow_pad = icon_f * 0.25;
 
   let icons = Row::new()
     .align(Align::Center)
@@ -282,68 +380,38 @@ fn build_card(
       move || apps.get(),
       |e: &DesktopEntry| e.id.clone(),
       move |cx, entry| {
-        let id = entry.with_untracked(|e| e.id.clone());
-        let name = entry.with_untracked(|e| e.name.clone());
+        let entry_value = entry.with_untracked(|e| e.clone());
+        let id = entry_value.id.clone();
+        let name = entry_value.name.clone();
         let entry_cx = cx.clone();
         let icon_id = id.clone();
-        let index_for_pos = id.clone();
-        let index = cx.memo(move || {
-          apps.with(|all| all.iter().position(|e| e.id == index_for_pos).unwrap_or(0)) as i64
-        });
-        // This icon's own hover flag; the shared `hover` tracks the one
-        // under the pointer, and every icon scales from its distance to it.
-        let here = cx.signal(false);
-        cx.effect(move || {
-          if here.get() {
-            hover.set(Some(index.get()));
-          } else if hover.get_untracked() == Some(index.get_untracked()) {
-            hover.set(None);
-          }
-        });
-        let grow = cx.animate(
+        let launch_id = id.clone();
+        let ident = AppMatch::new(&entry_value);
+        // The icon's base box in window coordinates; transforms do not move
+        // it, so zoom can measure pointer distance from a stable center.
+        let geom: Signal<Rect> = cx.signal(Rect::default());
+
+        // Focused-application gradient glow, faded over Focus glow time.
+        let glow_ident = ident.clone();
+        let glow = cx.animate(
           move || {
-            let i = index.get() as f32;
-            let amount = config::dock().zoom_amount.clamp(0.0, 80.0) / 100.0;
-            match hover.get() {
-              Some(h) => {
-                let dist = (h as f32 - i).abs();
-                if dist >= 2.5 {
-                  1.0
-                } else {
-                  let lift = (1.0 - dist / 2.5).max(0.0);
-                  1.0 + amount * lift * lift
-                }
-              }
-              None => 1.0,
+            if toplevels
+              .list()
+              .get()
+              .iter()
+              .any(|t| t.activated && glow_ident.matches(&t.app_id))
+            {
+              1.0_f32
+            } else {
+              0.0_f32
             }
           },
-          zoom_t,
-        );
-        let lift = cx.animate(
-          move || {
-            let i = index.get() as f32;
-            // The rise is part of the zoom: at 0% zoom level icons stay put.
-            let amount = config::dock().zoom_amount.clamp(0.0, 80.0);
-            let lift_scale = (amount / 38.0).clamp(0.0, 1.5);
-            match hover.get() {
-              Some(h) => {
-                let dist = (h as f32 - i).abs();
-                if dist >= 2.5 {
-                  0.0
-                } else {
-                  let d = (1.0 - dist / 2.5).max(0.0);
-                  lift_amount * d * d * lift_scale
-                }
-              }
-              None => 0.0,
-            }
-          },
-          zoom_t,
+          glow_t,
         );
         // Launch bounce.
         let launched = cx.signal(false);
         let bounce = cx.animate(
-          move || if launched.get() { 1.0 } else { 0.0 },
+          move || if launched.get() { 1.0_f32 } else { 0.0_f32 },
           bounce_t,
         );
         let bounce_timer = cx
@@ -351,46 +419,80 @@ fn build_card(
             launched.set(false);
           })
           .stopped();
-        // Focused-application glow.
-        let id_lower = id.to_lowercase();
-        let id_stem = id_lower.trim_end_matches(".desktop").to_owned();
-        let focused = move || {
-          active_app.get().is_some_and(|a| {
-            let a = a.trim_end_matches(".desktop");
-            a == id_lower || a == id_stem
-          })
-        };
-        let launch_id = id.clone();
-        Button::new(
+        let dot_ident = ident.clone();
+        let click_ident = ident;
+        // Full-dock-height gradient glow behind this item, tinted with the
+        // palette's active colour. It sits outside the scaled button so the
+        // gradient keeps spanning the dock background while the icon zooms.
+        let glow_layer = Row::new().style(move || {
+          let g = geom.get();
+          let amount = config::dock().zoom_amount.clamp(0.0, 80.0);
+          let (scale_now, shift, _) = zoom_at(
+            cursor_x.get(),
+            g.x + g.width * 0.5,
+            icon_f,
+            amount,
+            zoom_progress.get(),
+          );
+          let width = icon_f * scale_now + glow_pad;
+          Style::new()
+            .left((g.width - width) * 0.5 + shift)
+            .top(-(m.card_pad_v as f32))
+            .width(width)
+            .height(m.height)
+            .opacity(glow.get().clamp(0.0, 1.0))
+            .gradient(Gradient::linear(
+              180.0,
+              active().with_alpha(0.0),
+              active().with_alpha(0.6),
+            ))
+        });
+        let button = Button::new(
           Column::new()
             .align(Align::Center)
             .gap(dot_gap.round() as u32)
             .child(
               Icon::new(move || app_icon(&entry_cx, &icon_id, icon_size))
-              .fallback("application-x-executable-symbolic")
-              .size(icon_size),
+                .fallback("application-x-executable-symbolic")
+                .size(icon_size),
             )
             .child(Row::new().style(move || {
+              let focused = toplevels
+                .list()
+                .get()
+                .iter()
+                .any(|t| t.activated && dot_ident.matches(&t.app_id));
               Style::new()
                 .width(dot_w)
                 .height(dot_h)
                 .radius(dot_h / 2.0)
                 .background(active())
-                .opacity(if focused() { 1.0 } else { 0.0 })
+                .opacity(if focused { 1.0 } else { 0.0 })
                 .shadow(Shadow::new(0.0, 0.0, 8.0, active().with_alpha(0.55)))
                 .transition(glow_t)
             })),
         )
         .accessible_name(name)
-        .hovered(here)
         .style(move || {
+          let g = geom.get();
+          let amount = config::dock().zoom_amount.clamp(0.0, 80.0);
+          let (scale_now, shift, lift_weight) = zoom_at(
+            cursor_x.get(),
+            g.x + g.width * 0.5,
+            icon_f,
+            amount,
+            zoom_progress.get(),
+          );
+          let lift_scale = (amount / 38.0).clamp(0.0, 1.5);
           Style::new()
             .padding(btn_v, btn_h)
             .radius(btn_radius)
-            .scale(grow.get())
-            .translate(0.0, lift.get() - bounce.get() * bounce_height)
+            .scale(scale_now)
+            .translate(
+              shift,
+              lift_weight * lift_amount * lift_scale - bounce.get() * bounce_height,
+            )
             .origin(0.5, 1.0)
-            .transition_for(Property::Transform, zoom_t)
         })
         .pressed_style(move || {
           Style::new()
@@ -400,12 +502,43 @@ fn build_card(
         })
         .on_right_click(|cx| menus::dock_menu(cx))
         .on_click(move |cx| {
-          cx.desktop_entries().launch(&launch_id);
-          if bounce_ms > 0 {
-            launched.set(true);
-            bounce_timer.restart();
+          let matching: Vec<Toplevel> = toplevels
+            .list()
+            .get()
+            .into_iter()
+            .filter(|t| click_ident.matches(&t.app_id))
+            .collect();
+          if matching.is_empty() {
+            cx.desktop_entries().launch(&launch_id);
+            if bounce_ms > 0 {
+              launched.set(true);
+              bounce_timer.restart();
+            }
+          } else {
+            // Focus the app's most recently used window, unminimizing it (and
+            // any other minimized window of the same app) first.
+            let recent = toplevels.recent().get();
+            let target = recent
+              .iter()
+              .find_map(|rid| matching.iter().find(|t| t.id == *rid).map(|t| t.id))
+              .or_else(|| {
+                matching
+                  .iter()
+                  .find(|t| !t.minimized && !t.hidden)
+                  .map(|t| t.id)
+              })
+              .or_else(|| matching.first().map(|t| t.id));
+            for t in &matching {
+              if t.minimized {
+                toplevels.set_minimized(t.id, false);
+              }
+            }
+            if let Some(id) = target {
+              toplevels.activate(id);
+            }
           }
-        })
+        });
+        Stack::new().geometry(geom).child(glow_layer).child(button)
       },
     )
     .displaced(move_t)
