@@ -77,7 +77,7 @@ pub fn open_items(cx: &Cx, items: Vec<Item>, edges: Anchors, gravity: Anchors) {
   cx.open_popup(move |_cx| {
     let mut col = Column::new().gap(2).style(move || {
       Style::new()
-        .background(surface())
+        .background(shell_bg())
         .radius(10.0)
         .border(1.0, border().with_alpha(0.55))
         .padding(5, 5)
