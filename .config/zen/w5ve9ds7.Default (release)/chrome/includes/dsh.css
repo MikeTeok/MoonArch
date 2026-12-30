@@ -1,0 +1,16 @@
+
+@-moz-document url-prefix("http://127.0.0.1:3080") {
+    body[data-ds-dark-theme] {
+        --darkreader-bg--dsw-alias-bg-base: transparent !important;
+        --dsw-alias-bg-base: transparent !important;
+        --dsw-specific-sidebar-fill: transparent !important;
+        --dsw-specific-input-major: transparent !important;
+        --dsw-specific-menu: #26233af0 !important;
+        --dsw-specific-selector: #31748f !important;
+        --dsw-alias-button-info-fill: #eb6f92 !important;
+        --dsw-alias-button-elevated-fill: #31748f70 !important;
+        --dsw-alias-button-floating-hover: #31748f !important;
+        --dsw-specific-bubble: #3e8fb080 !important;
+        --dsw-alias-markdown-inline-code: #ea9a9750 !important;
+    }
+}
