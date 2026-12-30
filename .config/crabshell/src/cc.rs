@@ -8,11 +8,11 @@ use crate::theme::*;
 use crabshell::prelude::*;
 use std::collections::HashSet;
 
-pub const BODY: f32 = 440.0;
-const PAD: u32 = 16;
+pub const BODY: f32 = 384.0;
+const PAD: u32 = 12;
 const INNER: f32 = BODY - 2.0 * PAD as f32;
-const PAGE_H: f32 = 360.0;
-const ROW_H: f32 = 50.0;
+const PAGE_H: f32 = 264.0;
+const ROW_H: f32 = 40.0;
 fn tile_bg() -> Color {
   overlay().with_alpha(0.60)
 }
@@ -46,7 +46,7 @@ pub fn panel(cx: &Cx, output: &Output, open: Signal<bool>) -> Vec<PanelWindow> {
     .style(move || panel_style().shadow(SHADOW).width(BODY).padding(PAD, PAD))
     .child(
       Column::new()
-        .gap(10)
+        .gap(8)
         .style(move || Style::new().width(INNER).opacity(content_alpha.get()))
         .child(header(cx))
         .child(quick_tiles(cx))
@@ -129,22 +129,22 @@ fn page_slot(
 fn header(_cx: &Cx) -> Row {
   Row::new()
     .align(Align::Center)
-    .gap(8)
-    .style(move || Style::new().width(INNER).height(38.0))
+    .gap(6)
+    .style(move || Style::new().width(INNER).height(30.0))
     .child(
       Column::new()
-        .gap(1)
+        .gap(0)
         .style(move || Style::new().grow(1.0).basis(0.0))
-        .child(Text::new("Control Center").style(move || Style::new().font(medium(19.0)).color(text())))
+        .child(Text::new("Control Center").style(move || Style::new().font(medium(16.0)).color(text())))
         .child(
           Text::new("Network, sound and devices")
-            .style(move || Style::new().font(sans(12.0)).color(muted())),
+            .style(move || Style::new().font(sans(10.5)).color(muted())),
         ),
     )
     .child(
-      Button::new(icon("window-close-symbolic", 16, move || Some(text())))
+      Button::new(icon("window-close-symbolic", 15, move || Some(text())))
         .accessible_name("Close")
-        .style(move || Style::new().padding(7, 7).radius(16.0).transition(FADE))
+        .style(move || Style::new().padding(6, 6).radius(14.0).transition(FADE))
         .hover_style(move || Style::new().background(hover()))
         .on_click(|cx| state::shell(cx).only(Panel::Control, false)),
     )
@@ -182,7 +182,7 @@ fn quick_tiles(cx: &Cx) -> Row {
   let bt_state = move || if bt_on() { "On".to_owned() } else { "Off".to_owned() };
 
   Row::new()
-    .gap(8)
+    .gap(6)
     .style(move || Style::new().width(INNER))
     .child(tile(
       "network-wireless-symbolic",
@@ -228,21 +228,21 @@ fn tile(
   Button::new(
     Row::new()
       .align(Align::Center)
-      .gap(8)
+      .gap(6)
       .child(
         Icon::new(glyph)
-          .size(20)
+          .size(18)
           .tint(move || Some(if on() { accent() } else { muted() })),
       )
       .child(
         Column::new()
-          .gap(1)
+          .gap(0)
           .style(move || Style::new().grow(1.0).basis(0.0).shrink(1.0))
-          .child(Text::new(title).style(move || Style::new().font(medium(13.5)).color(text())))
+          .child(Text::new(title).style(move || Style::new().font(medium(12.5)).color(text())))
           .child(
             Text::new(state_text)
               .elide(Elide::End)
-              .style(move || Style::new().font(sans(11.5)).color(muted()).max_width(86.0)),
+              .style(move || Style::new().font(sans(10.5)).color(muted()).max_width(70.0)),
           ),
       ),
   )
@@ -251,9 +251,9 @@ fn tile(
     Style::new()
       .grow(1.0)
       .basis(0.0)
-      .height(54.0)
-      .padding(9, 10)
-      .radius(12.0)
+      .height(44.0)
+      .padding(7, 8)
+      .radius(10.0)
       .background(if on() { tile_on() } else { tile_bg() })
       .border(1.0, if on() { accent() } else { bar_border() })
       .transition(FADE)
@@ -269,11 +269,11 @@ fn tabs(cx: &Cx, tab: Signal<Tab>, from: Signal<Tab>) -> Stack {
     (Tab::Sound, "audio-volume-high-symbolic", "Sound"),
     (Tab::Bluetooth, "bluetooth-symbolic", "Bluetooth"),
   ];
-  let tab_w = (INNER - 12.0) / 3.0;
+  let tab_w = (INNER - 8.0) / 3.0;
   let index = cx.animate(move || tab.get().index(), OPEN);
   let mut row = Row::new()
-    .style(move || Style::new().width(INNER).height(36.0).padding(3, 3))
-    .gap(3);
+    .style(move || Style::new().width(INNER).height(30.0).padding(2, 2))
+    .gap(2);
   for (which, glyph, label) in defs {
     let active = move || tab.get() == which;
     let here = which.index();
@@ -283,22 +283,22 @@ fn tabs(cx: &Cx, tab: Signal<Tab>, from: Signal<Tab>) -> Stack {
         Row::new()
           .align(Align::Center)
           .justify(Justify::Center)
-          .gap(6)
+          .gap(5)
           .child(
             Icon::new(glyph)
-              .size(15)
+              .size(14)
               .tint(move || Some(muted().lerp(&on_accent(), near()))),
           )
           .child(
             Text::new(label).style(move || {
               Style::new()
-                .font(if active() { medium(13.0) } else { sans(13.0) })
+                .font(if active() { medium(12.0) } else { sans(12.0) })
                 .color(muted().lerp(&on_accent(), near()))
                 .transition(FADE)
             }),
           ),
       )
-      .style(move || Style::new().grow(1.0).basis(0.0).height(30.0).radius(8.0).background(CLEAR).transition(FADE))
+      .style(move || Style::new().grow(1.0).basis(0.0).height(26.0).radius(7.0).background(CLEAR).transition(FADE))
       .hover_style(move || Style::new().background(border().with_alpha(0x44 as f32 / 255.0)))
       .on_click(move |_| {
         if tab.get() != which {
@@ -309,17 +309,17 @@ fn tabs(cx: &Cx, tab: Signal<Tab>, from: Signal<Tab>) -> Stack {
     );
   }
   Stack::new()
-    .style(move || Style::new().width(INNER).height(36.0).radius(10.0).background(tile_bg()))
+    .style(move || Style::new().width(INNER).height(30.0).radius(9.0).background(tile_bg()))
     .child(
       Stack::new().style(move || {
         Style::new()
-          .left(3.0)
-          .top(3.0)
+          .left(2.0)
+          .top(2.0)
           .width(tab_w)
-          .height(30.0)
-          .radius(8.0)
+          .height(26.0)
+          .radius(7.0)
           .background(accent())
-          .translate(index.get() * (tab_w + 3.0), 0.0)
+          .translate(index.get() * (tab_w + 2.0), 0.0)
           .transition_for(Property::Transform, Transition::new(0))
       }),
     )
@@ -331,11 +331,11 @@ fn tabs(cx: &Cx, tab: Signal<Tab>, from: Signal<Tab>) -> Stack {
 fn heading(title: &'static str, extra: impl Widget + 'static) -> Row {
   Row::new()
     .align(Align::Center)
-    .style(move || Style::new().width(INNER - 16.0).height(26.0))
+    .style(move || Style::new().width(INNER - 16.0).height(22.0))
     .child(
       Text::new(title).style(
         move || Style::new()
-          .font(medium(11.0))
+          .font(medium(10.5))
           .color(muted())
           .grow(1.0)
           .basis(0.0),
@@ -348,22 +348,22 @@ fn scan_pill(enabled: impl Fn() -> bool + Copy + 'static, click: impl Fn(&Cx) + 
   Button::new(
     Row::new()
       .align(Align::Center)
-      .gap(5)
+      .gap(4)
       .child(
         Icon::new("view-refresh-symbolic")
-          .size(14)
+          .size(13)
           .tint(move || Some(if enabled() { text() } else { faint() })),
       )
       .child(
         Text::new("Scan").style(move || {
           Style::new()
-            .font(medium(12.0))
+            .font(medium(11.0))
             .color(if enabled() { text() } else { faint() })
         }),
       ),
   )
   .accessible_name("Scan")
-  .style(move || Style::new().padding(5, 10).radius(15.0).background(tile_bg()).border(1.0, bar_border()).transition(FADE))
+  .style(move || Style::new().padding(4, 8).radius(12.0).background(tile_bg()).border(1.0, bar_border()).transition(FADE))
   .hover_style(move || Style::new().background(hover()).border(1.0, accent()))
   .enabled(enabled)
   .on_click(click)
@@ -372,7 +372,7 @@ fn scan_pill(enabled: impl Fn() -> bool + Copy + 'static, click: impl Fn(&Cx) + 
 fn empty_label(text: impl IntoProp<String>) -> Text {
   Text::new(text)
     .max_lines(3)
-    .style(move || Style::new().font(sans(12.5)).color(muted()).width(INNER - 16.0))
+    .style(move || Style::new().font(sans(10.5)).color(muted()).width(INNER - 16.0))
 }
 
 fn scroll(content: impl Widget + 'static) -> ScrollView {
@@ -394,11 +394,11 @@ fn action_button(
   Button::new(
     Text::new(label).style(move || {
       Style::new()
-        .font(medium(12.5))
+        .font(medium(11.5))
         .color(if is_danger() { danger() } else { accent() })
     }),
   )
-  .style(move || Style::new().height(30.0).padding(0, 10).radius(8.0).transition(FADE))
+  .style(move || Style::new().height(26.0).padding(0, 8).radius(7.0).transition(FADE))
   .hover_style(move || Style::new().background(hover()))
   .pressed_style(move || Style::new().scale(0.96))
   .on_click(click)
@@ -536,7 +536,7 @@ fn wifi_page(cx: &Cx) -> ScrollView {
     },
   );
 
-  let content = page_column(6)
+  let content = page_column(5)
     .child(heading("NETWORKS", scan))
     .child(
       empty_label("Wi-Fi is off. Turn it on to see nearby networks.")
@@ -565,13 +565,13 @@ fn wifi_page(cx: &Cx) -> ScrollView {
         };
         Row::new()
           .align(Align::Center)
-          .gap(6)
+          .gap(5)
           .style(move || {
             Style::new()
               .width(INNER - 16.0)
               .height(ROW_H)
-              .padding(0, 6)
-              .radius(10.0)
+              .padding(0, 5)
+              .radius(9.0)
               .background(if on() { row_selected() } else { CLEAR })
               .border(1.0, if on() { accent() } else { CLEAR })
               .transition(FADE)
@@ -580,26 +580,26 @@ fn wifi_page(cx: &Cx) -> ScrollView {
             Button::new(
               Row::new()
                 .align(Align::Center)
-                .gap(10)
-                .style(move || Style::new().grow(1.0).basis(0.0).height(44.0).padding(0, 4))
-                .child(icon("network-wired-symbolic", 20, move || Some(muted())))
+                .gap(8)
+                .style(move || Style::new().grow(1.0).basis(0.0).height(38.0).padding(0, 4))
+                .child(icon("network-wired-symbolic", 18, move || Some(muted())))
                 .child(
                   Column::new()
-                    .gap(2)
+                    .gap(1)
                     .style(move || Style::new().grow(1.0).basis(0.0).shrink(1.0))
                     .child(
                       Text::new(move || dev.with(|d| format!("Ethernet · {}", d.interface)))
                         .elide(Elide::End)
-                        .style(move || Style::new().font(medium(14.0)).color(text())),
+                        .style(move || Style::new().font(medium(13.0)).color(text())),
                     )
                     .child(
                       Text::new(detail)
                         .elide(Elide::End)
-                        .style(move || Style::new().font(sans(11.5)).color(muted())),
+                        .style(move || Style::new().font(sans(10.5)).color(muted())),
                     ),
                 ),
             )
-            .style(move || Style::new().grow(1.0).basis(0.0).height(44.0).radius(8.0))
+            .style(move || Style::new().grow(1.0).basis(0.0).height(38.0).radius(8.0))
             .hover_style(move || Style::new().background(border().with_alpha(0x55 as f32 / 255.0)))
             .on_click(move |cx| {
               let d = dev.get();
@@ -655,30 +655,30 @@ fn wifi_page(cx: &Cx) -> ScrollView {
         let main = Button::new(
           Row::new()
             .align(Align::Center)
-            .gap(10)
+            .gap(8)
             .style(move || Style::new().grow(1.0).basis(0.0))
             .child(
               Icon::new(move || named(netw.with(|w| wifi_icon(w.strength))))
-                .size(20)
+                .size(18)
                 .tint(move || Some(if on() { accent() } else { muted() })),
             )
             .child(
               Column::new()
-                .gap(2)
+                .gap(1)
                 .style(move || Style::new().grow(1.0).basis(0.0).shrink(1.0))
                 .child(
                   Text::new(move || netw.with(|w| w.ssid.clone()))
                     .elide(Elide::End)
-                    .style(move || Style::new().font(medium(14.0)).color(text())),
+                    .style(move || Style::new().font(medium(13.0)).color(text())),
                 )
                 .child(
                   Text::new(detail)
                     .elide(Elide::End)
-                    .style(move || Style::new().font(sans(11.5)).color(muted())),
+                    .style(move || Style::new().font(sans(10.5)).color(muted())),
                 ),
             ),
         )
-        .style(move || Style::new().grow(1.0).basis(0.0).height(44.0).padding(0, 4).radius(8.0))
+        .style(move || Style::new().grow(1.0).basis(0.0).height(38.0).padding(0, 4).radius(8.0))
         .hover_style(move || Style::new().background(border().with_alpha(0x55 as f32 / 255.0)))
         .on_click(move |cx| {
           let w = netw.get();
@@ -700,8 +700,8 @@ fn wifi_page(cx: &Cx) -> ScrollView {
         let password_row = move |_cx: &Cx| {
           Row::new()
           .align(Align::Center)
-          .gap(6)
-          .style(move || Style::new().width(INNER - 28.0).padding(4, 4))
+          .gap(5)
+          .style(move || Style::new().width(INNER - 28.0).padding(3, 3))
           .child(
             TextInput::new(password)
               .password(true)
@@ -718,17 +718,17 @@ fn wifi_page(cx: &Cx) -> ScrollView {
                 move || Style::new()
                   .grow(1.0)
                   .basis(0.0)
-                  .height(34.0)
-                  .padding(0, 10)
-                  .radius(10.0)
+                  .height(30.0)
+                  .padding(0, 8)
+                  .radius(8.0)
                   .background(surface())
-                  .font(sans(13.5))
+                  .font(sans(12.0))
                   .color(text()),
               ),
           )
           .child(
-            Button::new(Text::new("Connect").style(move || Style::new().font(medium(12.5)).color(on_accent())))
-              .style(move || Style::new().height(32.0).padding(0, 12).radius(9.0).background(accent()))
+            Button::new(Text::new("Connect").style(move || Style::new().font(medium(11.5)).color(on_accent())))
+              .style(move || Style::new().height(28.0).padding(0, 10).radius(8.0).background(accent()))
               .hover_style(move || Style::new().background(accent_deep()))
               .on_click(move |cx| {
                 let pw = password.get_untracked();
@@ -740,12 +740,12 @@ fn wifi_page(cx: &Cx) -> ScrollView {
           ) };
 
         Column::new()
-          .gap(2)
+          .gap(1)
           .style(move || {
             Style::new()
               .width(INNER - 16.0)
-              .padding(3, 4)
-              .radius(10.0)
+              .padding(2, 3)
+              .radius(9.0)
               .background(if on() {
                 row_selected()
               } else if open() {
@@ -756,7 +756,7 @@ fn wifi_page(cx: &Cx) -> ScrollView {
               .border(1.0, if on() { accent() } else if open() { bar_border() } else { CLEAR })
               .transition(FADE)
           })
-          .child(Row::new().align(Align::Center).gap(6).child(main).child(action))
+          .child(Row::new().align(Align::Center).gap(5).child(main).child(action))
           .child_when(open, password_row)
       },
     );
@@ -790,36 +790,36 @@ fn audio_row(
   Button::new(
     Row::new()
       .align(Align::Center)
-      .gap(10)
-      .style(move || Style::new().width(INNER - 20.0))
+      .gap(8)
+      .style(move || Style::new().width(INNER - 16.0))
       .child(
         Icon::new(glyph)
-          .size(20)
+          .size(18)
           .tint(move || Some(if row.with(|(_, _, sel)| *sel) { accent() } else { muted() })),
       )
       .child(
         Column::new()
-          .gap(2)
+          .gap(1)
           .style(move || Style::new().grow(1.0).basis(0.0).shrink(1.0))
           .child(
             Text::new(move || row.with(|(desc, _, _)| desc.clone()))
               .elide(Elide::End)
-              .style(move || Style::new().font(medium(14.0)).color(text())),
+              .style(move || Style::new().font(medium(13.0)).color(text())),
           )
           .child(
             Text::new(subtitle)
               .elide(Elide::End)
-              .style(move || Style::new().font(sans(11.5)).color(muted())),
+              .style(move || Style::new().font(sans(10.5)).color(muted())),
           ),
       )
       .child(
         Row::new()
-          .child(icon("object-select-symbolic", 16, move || Some(accent())))
+          .child(icon("object-select-symbolic", 14, move || Some(accent())))
           .visible(move || row.with(|(_, _, sel)| *sel)),
       )
       .child(
         Row::new()
-          .child(Text::new("Use").style(move || Style::new().font(sans(12.0)).color(muted())))
+          .child(Text::new("Use").style(move || Style::new().font(sans(11.0)).color(muted())))
           .visible(move || !row.with(|(_, _, sel)| *sel)),
       ),
   )
@@ -827,10 +827,10 @@ fn audio_row(
   .style(move || {
     let selected = row.with(|(_, _, sel)| *sel);
     Style::new()
-      .width(INNER - 20.0)
+      .width(INNER - 16.0)
       .height(ROW_H)
-      .padding(0, 8)
-      .radius(10.0)
+      .padding(0, 6)
+      .radius(9.0)
       .background(if selected { row_selected() } else { CLEAR })
       .border(1.0, if selected { accent() } else { CLEAR })
       .transition(FADE)
@@ -872,24 +872,24 @@ fn sound_page(cx: &Cx) -> ScrollView {
   });
 
   let volume_card = Column::new()
-    .gap(8)
-    .style(move || Style::new().width(INNER - 20.0).padding(10, 10).radius(12.0).background(tile_bg()))
+    .gap(6)
+    .style(move || Style::new().width(INNER - 16.0).padding(8, 8).radius(10.0).background(tile_bg()))
     .child(
       Row::new()
         .align(Align::Center)
         .child(
           Text::new("Output volume")
-            .style(move || Style::new().font(medium(14.0)).color(text()).grow(1.0).basis(0.0)),
+            .style(move || Style::new().font(medium(13.0)).color(text()).grow(1.0).basis(0.0)),
         )
         .child(
           Text::new(move || format!("{}%", v.get().round()))
-            .style(move || Style::new().font(sans(12.0)).color(muted())),
+            .style(move || Style::new().font(sans(11.0)).color(muted())),
         ),
     )
     .child(
       Row::new()
         .align(Align::Center)
-        .gap(10)
+        .gap(8)
         .child(
           Button::new(
             Icon::new(move || {
@@ -899,11 +899,11 @@ fn sound_page(cx: &Cx) -> ScrollView {
                 "audio-volume-high-symbolic"
               })
             })
-            .size(18)
+            .size(16)
             .tint(move || Some(text())),
           )
           .accessible_name("Mute")
-          .style(move || Style::new().padding(7, 7).radius(14.0).background(pill()).transition(FADE))
+          .style(move || Style::new().padding(6, 6).radius(12.0).background(pill()).transition(FADE))
           .hover_style(move || Style::new().background(hover()))
           .on_click(|cx| cx.audio().toggle_mute()),
         )
@@ -916,12 +916,12 @@ fn sound_page(cx: &Cx) -> ScrollView {
               move || Style::new()
                 .grow(1.0)
                 .basis(0.0)
-                .height(10.0)
-                .radius(5.0)
+                .height(8.0)
+                .radius(4.0)
                 .background(pill()),
             )
-            .fill_style(move || Style::new().radius(5.0).background(accent()))
-            .handle_style(move || Style::new().width(16.0).height(16.0).radius(8.0).background(text())),
+            .fill_style(move || Style::new().radius(4.0).background(accent()))
+            .handle_style(move || Style::new().width(14.0).height(14.0).radius(7.0).background(text())),
         ),
     );
 
@@ -962,7 +962,7 @@ fn sound_page(cx: &Cx) -> ScrollView {
     })
   });
 
-  let content = page_column(6)
+  let content = page_column(5)
     .child(volume_card)
     .child(heading("OUTPUT DEVICES", Row::new()))
     .child(
@@ -970,7 +970,7 @@ fn sound_page(cx: &Cx) -> ScrollView {
         .visible(move || out_rows.with(Vec::is_empty)),
     )
     .child(
-      Column::new().gap(4).children_keyed(
+      Column::new().gap(3).children_keyed(
         move || out_rows.get(),
         |(_, name, _)| name.clone(),
         move |_cx, row| {
@@ -984,7 +984,7 @@ fn sound_page(cx: &Cx) -> ScrollView {
         .visible(move || in_rows.with(Vec::is_empty)),
     )
     .child(
-      Column::new().gap(4).children_keyed(
+      Column::new().gap(3).children_keyed(
         move || in_rows.get(),
         |(_, name, _)| name.clone(),
         move |_cx, row| {
@@ -1025,7 +1025,7 @@ fn bt_page(cx: &Cx) -> ScrollView {
     move |_| scanning.update(|on| *on = !*on),
   );
 
-  let content = page_column(6)
+  let content = page_column(5)
     .child(heading("DEVICES", scan))
     // Scoped discovery stays active while scanning and powered.
     .child_when(
@@ -1093,30 +1093,30 @@ fn bt_page(cx: &Cx) -> ScrollView {
         let main = Button::new(
           Row::new()
             .align(Align::Center)
-            .gap(10)
+            .gap(8)
             .style(move || Style::new().grow(1.0).basis(0.0))
             .child(
               Icon::new("bluetooth-symbolic")
-                .size(20)
+                .size(18)
                 .tint(move || Some(if on() { accent() } else { muted() })),
             )
             .child(
               Column::new()
-                .gap(2)
+                .gap(1)
                 .style(move || Style::new().grow(1.0).basis(0.0).shrink(1.0))
                 .child(
                   Text::new(move || dev.with(|d| d.name.clone()))
                     .elide(Elide::End)
-                    .style(move || Style::new().font(medium(14.0)).color(text())),
+                    .style(move || Style::new().font(medium(13.0)).color(text())),
                 )
                 .child(
                   Text::new(status)
                     .elide(Elide::End)
-                    .style(move || Style::new().font(sans(11.5)).color(muted())),
+                    .style(move || Style::new().font(sans(10.5)).color(muted())),
                 ),
             ),
         )
-        .style(move || Style::new().grow(1.0).basis(0.0).height(44.0).padding(0, 4).radius(8.0))
+        .style(move || Style::new().grow(1.0).basis(0.0).height(38.0).padding(0, 4).radius(8.0))
         .hover_style(move || Style::new().background(border().with_alpha(0x55 as f32 / 255.0)))
         .on_click(move |cx| {
           let d = dev.get();
@@ -1140,13 +1140,13 @@ fn bt_page(cx: &Cx) -> ScrollView {
 
         Row::new()
           .align(Align::Center)
-          .gap(6)
+          .gap(5)
           .style(move || {
             Style::new()
               .width(INNER - 16.0)
               .height(ROW_H)
-              .padding(0, 6)
-              .radius(10.0)
+              .padding(0, 5)
+              .radius(9.0)
               .background(if on() { row_selected() } else { CLEAR })
               .border(1.0, if on() { accent() } else { CLEAR })
               .transition(FADE)
