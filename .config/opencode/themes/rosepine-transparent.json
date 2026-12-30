@@ -34,7 +34,7 @@
   },
   "theme": {
     "primary": { "dark": "foam", "light": "lightFoam" },
-    "secondary": { "dark": "iris", "light": "lightIris" },
+    "secondary": { "dark": "gold", "light": "lightGold" },
     "accent": { "dark": "rose", "light": "lightRose" },
     "error": { "dark": "love", "light": "lightLove" },
     "warning": { "dark": "gold", "light": "lightGold" },
