@@ -52,5 +52,5 @@ pub fn panel(cx: &Cx, output: &Output, open: Signal<bool>) -> PanelWindow {
   }
   let _ = Panel::Session;
 
-  crate::panels::top_right_blur(cx, open, output, card, rect, 18.0)
+  crate::panels::top_right_blur(cx, open, output, card, rect, 18.0, crate::panels::DROP)
 }

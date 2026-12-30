@@ -47,23 +47,35 @@ pub fn panel(cx: &Cx, output: &Output, open: Signal<bool>) -> PanelWindow {
   // The tab index eased from the old page to the new one; the indicator
   // slides on it and each page fades/slides in proportion to its distance.
   let slide = cx.animate(move || tab.get().index(), OPEN);
+  // Fade the content in late, once the card has almost landed, and out
+  // early while it starts lifting away, like the calendar drawer.
+  let shown = panels::reveal_shown(cx, open, rect, panels::CONTROL);
+  let content_alpha = cx.memo(move || {
+    let p = shown.get().clamp(0.0, 1.0);
+    let a = ((p - 0.84) / 0.14).clamp(0.0, 1.0);
+    a * a * (3.0 - 2.0 * a)
+  });
 
   let card = Column::new()
     .geometry(rect)
     .style(move || panel_style().shadow(SHADOW).width(BODY).padding(PAD, PAD))
-    .gap(10)
-    .child(header(cx))
-    .child(quick_tiles(cx))
-    .child(tabs(cx, tab, from))
     .child(
-      Stack::new()
-        .style(move || Style::new().width(INNER).height(PAGE_H))
-        .child(page_slot(0.0, slide, tab, from, wifi_page(cx)))
-        .child(page_slot(1.0, slide, tab, from, sound_page(cx)))
-        .child(page_slot(2.0, slide, tab, from, bt_page(cx))),
+      Column::new()
+        .gap(10)
+        .style(move || Style::new().width(INNER).opacity(content_alpha.get()))
+        .child(header(cx))
+        .child(quick_tiles(cx))
+        .child(tabs(cx, tab, from))
+        .child(
+          Stack::new()
+            .style(move || Style::new().width(INNER).height(PAGE_H))
+            .child(page_slot(0.0, slide, tab, from, wifi_page(cx)))
+            .child(page_slot(1.0, slide, tab, from, sound_page(cx)))
+            .child(page_slot(2.0, slide, tab, from, bt_page(cx))),
+        ),
     );
 
-  panels::top_right_blur(cx, open, output, card, rect, 18.0)
+  panels::top_right_blur(cx, open, output, card, rect, 18.0, panels::CONTROL)
 }
 
 /// One page of the tab stack: stays mounted while it is either the

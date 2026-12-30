@@ -53,6 +53,13 @@ pub const RISE: Reveal = Reveal::slide(Edge::Bottom)
   .enter(Transition::new(260).easing(FLUID))
   .exit(EXIT);
 
+/// Control center uses the same emphasized open and ease-in close curves
+/// and timings as the calendar drawer, so its longer slide-down/slide-up
+/// travel decelerates smoothly instead of snapping in and crawling.
+pub const CONTROL: Reveal = Reveal::slide(Edge::Top)
+  .enter(Transition::new(420).easing(FLUID))
+  .exit(Transition::new(240).easing(Easing::Bezier(0.3, 0.0, 0.8, 0.15)));
+
 type Build = fn(&Cx, &Output, Signal<bool>) -> PanelWindow;
 
 pub fn host(cx: &Cx) {
@@ -61,7 +68,7 @@ pub fn host(cx: &Cx) {
   // inside the bar's own window, driven by `calendar::controller` there.
   let panels: [(Panel, Build, Reveal); 5] = [
     (Panel::Launcher, launcher::panel, RISE),
-    (Panel::Control, cc::panel, DROP),
+    (Panel::Control, cc::panel, CONTROL),
     (Panel::Music, music::panel, DROP),
     (Panel::Settings, settings::panel, DROP),
     (Panel::Session, session::panel, DROP),
@@ -119,6 +126,21 @@ pub enum Slide {
   Bottom,
 }
 
+/// Mirrors `PanelWindow::popover`'s own `shown` animation so decorations
+/// that move with the panel (the blur/mask region, content fade) land
+/// exactly on the translated card.
+pub fn reveal_shown(
+  cx: &Cx,
+  open: Signal<bool>,
+  rect: Signal<Rect>,
+  reveal: Reveal,
+) -> ReadSignal<f32> {
+  cx.animate(
+    move || if open.get() && rect.with(|r| r.width > 0.0) { 1.0 } else { 0.0 },
+    move || if open.get_untracked() { reveal.enter } else { reveal.exit },
+  )
+}
+
 /// A rounded blur/pointer region that follows the panel's own reveal
 /// animation, so the frosted backdrop travels with the card instead of
 /// staying behind at its resting place while the panel slides in or out.
@@ -130,12 +152,7 @@ pub fn sliding_region(
   reveal: Reveal,
   radius: f32,
 ) -> impl Fn() -> Option<Region> + 'static {
-  // Mirrors `PanelWindow::popover`'s own `shown` animation so the blur
-  // region lands exactly on the translated card.
-  let shown = cx.animate(
-    move || if open.get() && rect.with(|r| r.width > 0.0) { 1.0 } else { 0.0 },
-    move || if open.get_untracked() { reveal.enter } else { reveal.exit },
-  );
+  let shown = reveal_shown(cx, open, rect, reveal);
   move || {
     let r = rect.get();
     if r.width <= 0.0 || r.height <= 0.0 {
@@ -224,12 +241,13 @@ pub fn top_right_blur(
   content: impl Widget + 'static,
   rect: Signal<Rect>,
   radius: f32,
+  reveal: Reveal,
 ) -> PanelWindow {
   base(output)
-    .anchors(Edge::Top | Edge::Left | Edge::Right)
+    .anchors(Edge::Top | Edge::Right)
     .margins(move || Margins::new((top() - PAD_TOP as i32).max(0), 0, 0, 0))
-    .blur(sliding_region(cx, open, rect, Slide::Top, DROP, radius))
-    .mask(sliding_region(cx, open, rect, Slide::Top, DROP, radius))
+    .blur(sliding_region(cx, open, rect, Slide::Top, reveal, radius))
+    .mask(sliding_region(cx, open, rect, Slide::Top, reveal, radius))
     .child(
       Row::new()
         .justify(Justify::End)
