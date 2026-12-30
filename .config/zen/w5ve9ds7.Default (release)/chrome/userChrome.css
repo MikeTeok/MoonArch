@@ -4,12 +4,12 @@
 }
 
 /* Warm Moon: match the Zen browser background to the shell theme
-   (Rosé Pine Moon base #232136 at Warm Moon's 60% background opacity). */
+   (Rosé Pine Moon base #232136 at 75% opacity (matching Gram)). */
 .zen-browser-generic-background {
-  --zen-main-browser-background: rgba(35, 33, 54, 0.60) !important;
-  --zen-main-browser-background-toolbar: rgba(35, 33, 54, 0.60) !important;
-  --zen-main-browser-background-old: rgba(35, 33, 54, 0.60) !important;
-  --zen-main-browser-background-toolbar-old: rgba(35, 33, 54, 0.60) !important;
+  --zen-main-browser-background: rgba(35, 33, 54, 0.75) !important;
+  --zen-main-browser-background-toolbar: rgba(35, 33, 54, 0.75) !important;
+  --zen-main-browser-background-old: rgba(35, 33, 54, 0.75) !important;
+  --zen-main-browser-background-toolbar-old: rgba(35, 33, 54, 0.75) !important;
 }
 
 /* Warm Moon: theme-colored, translucent Zen sidebar media controls card. */
