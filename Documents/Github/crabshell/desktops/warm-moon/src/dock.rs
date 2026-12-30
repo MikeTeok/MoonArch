@@ -233,16 +233,47 @@ pub fn dock(cx: &Cx, output: &Output) -> PanelWindow {
   let apps_sig = entries.applications();
   let apps = cx.memo(move || {
     let pinned = config::pinned();
+    let running = toplevels.list().get();
     apps_sig.with(|all| {
-      let visible: Vec<DesktopEntry> = all
+      let mut out: Vec<DesktopEntry> = pinned
         .iter()
-        .filter(|e| !e.no_display)
-        .cloned()
+        .filter_map(|id| {
+          all.iter()
+            .find(|e| !e.no_display && &e.id == id)
+            .cloned()
+        })
         .collect();
-      pinned
-        .iter()
-        .filter_map(|id| visible.iter().find(|e| &e.id == id).cloned())
-        .collect::<Vec<_>>()
+      // Running applications without a pinned dock item appear after the
+      // pinned ones as transient items, in first-seen window order.
+      for window in &running {
+        let app_id = window.app_id.trim();
+        if app_id.is_empty() {
+          continue;
+        }
+        if out.iter().any(|entry| AppMatch::new(entry).matches(app_id)) {
+          continue;
+        }
+        let mut fallback: Option<DesktopEntry> = None;
+        let mut found: Option<DesktopEntry> = None;
+        for entry in all {
+          if !AppMatch::new(entry).matches(app_id) {
+            continue;
+          }
+          if !entry.no_display {
+            found = Some(entry.clone());
+            break;
+          }
+          if fallback.is_none() {
+            fallback = Some(entry.clone());
+          }
+        }
+        if let Some(entry) = found.or(fallback) {
+          if !out.iter().any(|existing| existing.id == entry.id) {
+            out.push(entry);
+          }
+        }
+      }
+      out
     })
   });
   let key = cx.memo(move || {
