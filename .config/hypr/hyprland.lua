@@ -45,6 +45,7 @@ local menu        = "hyprlauncher"
 hl.on("hyprland.start", function ()
   -- Load hyprpm plugins (hyprbars, etc.) once Hyprland has started
   hl.exec_cmd("hyprpm reload -n")
+  hl.exec_cmd("fcitx5 -d")
   hl.exec_cmd("/home/miketeok/.cargo/bin/crabshell run")
 end)
 
@@ -57,6 +58,12 @@ end)
 
 hl.env("XCURSOR_SIZE", "24")
 hl.env("HYPRCURSOR_SIZE", "24")
+
+-- fcitx5 input method for Chinese / Korean (Wayland and XWayland apps)
+hl.env("XMODIFIERS", "@im=fcitx")
+hl.env("GTK_IM_MODULE", "fcitx")
+hl.env("QT_IM_MODULE", "fcitx")
+hl.env("SDL_IM_MODULE", "fcitx")
 
 
 -----------------------
