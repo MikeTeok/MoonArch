@@ -443,8 +443,8 @@ fn build_card(
             .opacity(glow.get().clamp(0.0, 1.0))
             .gradient(Gradient::linear(
               180.0,
-              active().with_alpha(0.0),
-              active().with_alpha(0.6),
+              accent().with_alpha(0.0),
+              accent().with_alpha(0.6),
             ))
         });
         let button = Button::new(
@@ -466,9 +466,9 @@ fn build_card(
                 .width(dot_w)
                 .height(dot_h)
                 .radius(dot_h / 2.0)
-                .background(active())
+                .background(accent())
                 .opacity(if focused { 1.0 } else { 0.0 })
-                .shadow(Shadow::new(0.0, 0.0, 8.0, active().with_alpha(0.55)))
+                .shadow(Shadow::new(0.0, 0.0, 8.0, accent().with_alpha(0.55)))
                 .transition(glow_t)
             })),
         )

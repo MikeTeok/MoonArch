@@ -204,12 +204,12 @@ impl PaletteKey {
       PaletteKey::Border => "Outlines, frames and hairlines",
       PaletteKey::Text => "Primary labels, clock and foreground text",
       PaletteKey::Muted => "Secondary text, icons and hover tint",
-      PaletteKey::Accent => "Focus, switches and selection",
+      PaletteKey::Accent => "Focus, switches, selection and dock glow",
       PaletteKey::Secondary => "Wi-Fi/Bluetooth glyphs and suggested actions",
       PaletteKey::Highlight => "Volume glyph and highlighted workspace dot",
       PaletteKey::Danger => "Shutdown glyph, errors and destructive actions",
       PaletteKey::Info => "Logout glyph",
-      PaletteKey::Active => "Active workspace dot and focused-app glow",
+      PaletteKey::Active => "Spare accent kept with saved palettes",
     }
   }
 
