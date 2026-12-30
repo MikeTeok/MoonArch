@@ -6,13 +6,12 @@ use crabshell::prelude::*;
 use std::time::Duration;
 
 const HIDE: Duration = Duration::from_millis(1500);
-/// Warm Moon's volume popup geometry and colours: a 30 x 135 pill with a
-/// #6e6e6e trough and an accent-colored fill from the bottom.
+/// Volume popup pill geometry; the pill shares the shell background and the
+/// fill is an opaque accent-colored glow from the bottom.
 const PILL_W: f32 = 30.0;
 const PILL_H: f32 = 135.0;
 const PILL_RADIUS: f32 = PILL_W / 2.0;
 const VOLUME_MAX: f32 = 101.0;
-const TROUGH_COLOR: Color = Color::rgb(110, 110, 110);
 /// Warm Moon's entry spring (stiffness 380, damping coefficient 20). The
 /// ratio is 20 / (2 * sqrt(380)) ≈ 0.513, slightly underdamped so it passes
 /// the resting point and bounces back.
@@ -94,7 +93,8 @@ fn window(
       .width(PILL_W)
       .height(PILL_H)
       .radius(PILL_RADIUS)
-      .background(TROUGH_COLOR)
+      .background(shell_bg())
+      .border(1.0, bar_border())
       .shadow(SHADOW)
       .clip(true)
       .translate(offset.get(), 0.0))
