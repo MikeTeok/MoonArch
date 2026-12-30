@@ -25,7 +25,12 @@ use std::path::PathBuf;
 
 fn main() {
   crabshell::run(|cx| {
-    cx.add_font(include_bytes!("assets/fonts/Rubik-VF.ttf"));
+    cx.add_font(include_bytes!("assets/fonts/NotoSans-Regular.ttf"));
+    cx.add_font(include_bytes!("assets/fonts/NotoSans-Italic.ttf"));
+    cx.add_font(include_bytes!("assets/fonts/NotoSans-Medium.ttf"));
+    cx.add_font(include_bytes!("assets/fonts/NotoSans-Bold.ttf"));
+    cx.add_font(include_bytes!("assets/fonts/NotoSans-BoldItalic.ttf"));
+    cx.add_font(include_bytes!("assets/fonts/IosevkaNerdFont-Regular.ttf"));
     cx.add_font(include_bytes!("assets/fonts/CascadiaCode-VF.ttf"));
     let panels = cx.popover_group(state::PANELS);
     let wall = cx.saved_state("warm-moon wallpaper", state::DEFAULT_WALL.to_owned());

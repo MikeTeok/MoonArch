@@ -110,7 +110,10 @@ pub fn bar_border() -> Color {
     Color::rgba(b.r, b.g, b.b, BAR_BORDER.a)
 }
 
-pub const SANS: &str = "Rubik";
+/// Warm Moon's GTK font on the reference desktop resolves to Noto Sans, with
+/// Iosevka Nerd Font as the fallback that draws the bar's Nerd Font glyphs.
+pub const SANS: &str = "Noto Sans";
+pub const NERD: &str = "Iosevka Nerd Font";
 pub const MONO: &str = "Cascadia Code";
 
 pub const fn sans(size: f32) -> Font {
@@ -118,6 +121,9 @@ pub const fn sans(size: f32) -> Font {
 }
 pub const fn medium(size: f32) -> Font {
     Font::new(SANS, size).weight(500)
+}
+pub const fn nerd(size: f32) -> Font {
+    Font::new(NERD, size)
 }
 pub const fn mono(size: f32) -> Font {
     Font::new(MONO, size)

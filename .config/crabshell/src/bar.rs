@@ -11,6 +11,19 @@ use crate::state::{self, Panel};
 use crate::theme::*;
 use crabshell::prelude::*;
 
+// Nerd Font glyphs used by Warm Moon's bar, with the same codepoints.
+const GLYPH_BLUETOOTH: &str = "\u{f00af}";
+const GLYPH_VOLUME: &str = "\u{f057e}";
+const GLYPH_VOLUME_MUTED: &str = "\u{f0e08}";
+const GLYPH_ETHERNET: &str = "\u{f1483}";
+const GLYPH_WIFI_OFF: &str = "\u{f092e}";
+const GLYPH_WIFI_WEAK: &str = "\u{f091f}";
+const GLYPH_WIFI_FAIR: &str = "\u{f0922}";
+const GLYPH_WIFI_GOOD: &str = "\u{f0925}";
+const GLYPH_WIFI_GREAT: &str = "\u{f0928}";
+const GLYPH_WIFI_UNKNOWN: &str = "\u{f092f}";
+const GLYPH_POWER: &str = "\u{23fb}";
+
 fn isz(base: f32, scale: f32) -> u32 {
   (base * scale).round().max(8.0) as u32
 }
@@ -569,7 +582,7 @@ fn clock(cx: &Cx, scale: f32, rect: Signal<Rect>) -> Button {
   let text_sz = (14.0 * scale).max(9.0);
   pill_button(
     Text::new(move || now.get().strftime("%a %d %b  %I:%M %p").to_string())
-      .style(move || Style::new().font(medium(text_sz)).color(text())),
+      .style(move || Style::new().font(sans(text_sz)).color(text())),
     scale,
   )
   .geometry(rect)
@@ -577,85 +590,175 @@ fn clock(cx: &Cx, scale: f32, rect: Signal<Rect>) -> Button {
   .on_click(move |cx| state::toggle(cx, Panel::Calendar))
 }
 
-/// Wi-Fi, Bluetooth, volume, battery and the power button.
+/// Wi-Fi/network, volume, Bluetooth, battery and power, using Warm Moon's
+/// Nerd Font glyphs, palette colours and order.
 fn status(cx: &Cx, scale: f32) -> Row {
-  let bt = cx.bluetooth();
-  let adapters = bt.adapters();
-  let bt_on = move || adapters.with(|a| a.iter().any(|a| a.powered));
-  let bt_connected = move || bt.devices().with(|d| d.iter().any(|d| d.connected));
+  let net = cx.network();
+  let wifi_enabled = net.wifi_enabled();
+  let wifi_nets = net.wifi_networks();
+  let net_devs = net.devices();
+  let network_glyph = move || -> &'static str {
+    let wired = net_devs.with(|all| {
+      all.iter().any(|d| {
+        d.kind == NetworkKind::Ethernet && (d.has_link || d.state == NetworkState::Connected)
+      })
+    });
+    if wired {
+      return GLYPH_ETHERNET;
+    }
+    let wifi_state = net_devs.with(|all| {
+      all.iter()
+        .find(|d| d.kind == NetworkKind::Wifi)
+        .map(|d| d.state)
+    });
+    let Some(wifi_state) = wifi_state else {
+      return GLYPH_WIFI_UNKNOWN;
+    };
+    if !wifi_enabled.get() || wifi_state == NetworkState::Unavailable {
+      return GLYPH_WIFI_OFF;
+    }
+    let strength = wifi_nets.with(|all| all.iter().find(|w| w.connected).map(|w| w.strength));
+    match strength {
+      Some(signal) if signal <= 30 => GLYPH_WIFI_WEAK,
+      Some(signal) if signal <= 59 => GLYPH_WIFI_FAIR,
+      Some(signal) if signal <= 80 => GLYPH_WIFI_GOOD,
+      Some(_) => GLYPH_WIFI_GREAT,
+      None => GLYPH_WIFI_UNKNOWN,
+    }
+  };
 
   let sink = cx.audio().default_sink();
-  let vol_icon = move || {
-    named(sink.with(|s| {
-      s.as_ref()
-        .map_or("audio-volume-muted-symbolic", |s| speaker(s.muted, s.volume_percent))
-    }))
+  let volume_glyph = move || {
+    if sink.with(|s| s.as_ref().is_some_and(|s| s.muted)) {
+      GLYPH_VOLUME_MUTED
+    } else {
+      GLYPH_VOLUME
+    }
   };
   let battery = cx.upower().display_device();
 
+  let hover_net = cx.signal(false);
+  let hover_volume = cx.signal(false);
+  let hover_bt = cx.signal(false);
+  let hover_power = cx.signal(false);
+  let control_hover = cx.memo(move || {
+    hover_net.get() || hover_volume.get() || hover_bt.get()
+  });
+
   let sz = isz(17.0, scale);
+  let wifi_sz = 20.0 * scale;
+  let volume_sz = 22.0 * scale;
+  let bt_sz = 20.0 * scale;
+  let power_sz = 18.0 * scale;
   let pad_v = up(7.0, scale);
   let pad_h = up(8.0, scale);
   let radius = (10.0 * scale).max(4.0);
-  let pad_button = move |btn: Button| {
-    btn
-      .style(move || Style::new().padding(pad_v, pad_h).radius(radius).transition(FADE))
-      .hover_style(move || Style::new().background(hover()))
-  };
+  let button_style = move || Style::new().padding(pad_v, pad_h).radius(radius).transition(FADE);
 
-  Row::new().align(Align::Center).gap(up(2.0, scale))
-    .child(
-      pad_button(
-        pill_button(icon("network-wireless-symbolic", sz, move || Some(text())), scale)
-          .accessible_name("Wi-Fi and network")
-          .on_click(move |cx| state::toggle(cx, Panel::Control)),
-      ),
-    )
-    .child(
-      pad_button(
-        pill_button(
-          Icon::new(move || named(if bt_on() { "bluetooth-active-symbolic" } else { "bluetooth-disabled-symbolic" }))
-            .size(sz)
-            .tint(move || Some(if bt_connected() { accent() } else { text() })),
-          scale,
-        )
-        .accessible_name("Bluetooth")
-        .on_click(move |cx| state::toggle(cx, Panel::Control)),
-      ),
-    )
-    .child(
-      Button::new(Icon::new(vol_icon).size(sz).tint(move || Some(text())))
-        .accessible_name("Volume")
-        .style(move || Style::new().padding(pad_v, pad_h).radius(radius).transition(FADE))
-        .hover_style(move || Style::new().background(hover()))
-        .on_scroll(|cx, steps| cx.audio().change_volume(steps * 5))
-        .on_middle_click(|cx| cx.audio().toggle_mute())
-        .on_right_click(|cx| menus::bar_menu(cx))
-        .on_click(move |cx| state::toggle(cx, Panel::Control)),
-    )
-    .child(
-      pad_button(
-        pill_button(
-          Icon::new(move || {
-            battery.with(|b| {
-              b.as_ref()
-                .map_or_else(|| named("battery-symbolic"), |b| named(&b.icon_name))
-            })
-          })
-          .size(sz)
-          .tint(move || Some(text())),
-          scale,
-        )
-        .accessible_name("Battery")
-        .visible(move || battery.with(|b| b.as_ref().is_some_and(|b| b.present)))
-        .on_click(move |cx| state::toggle(cx, Panel::Control)),
-      ),
-    )
-    .child(
-      pad_button(
-        pill_button(icon("system-shutdown-symbolic", sz, move || Some(danger())), scale)
-          .accessible_name("Power and session")
-          .on_click(move |cx| state::toggle(cx, Panel::Session)),
-      ),
-    )
+  let wifi = Button::new(
+    Text::new(move || network_glyph().to_owned()).style(move || {
+      Style::new()
+        .font(nerd(wifi_sz))
+        .line_height(1.0)
+        .color(if hover_net.get() { muted() } else { secondary() })
+    }),
+  )
+  .accessible_name("Wi-Fi and network")
+  .hovered(hover_net)
+  .style(button_style)
+  .pressed_style(move || Style::new().scale(0.95))
+  .on_right_click(|cx| menus::bar_menu(cx))
+  .on_click(move |cx| state::toggle(cx, Panel::Control));
+
+  let volume = Button::new(
+    Text::new(move || volume_glyph().to_owned()).style(move || {
+      Style::new()
+        .font(nerd(volume_sz))
+        .line_height(1.0)
+        .color(if hover_volume.get() { muted() } else { highlight() })
+    }),
+  )
+  .accessible_name("Volume")
+  .hovered(hover_volume)
+  .style(button_style)
+  .pressed_style(move || Style::new().scale(0.95))
+  .on_scroll(|cx, steps| cx.audio().change_volume(steps * 5))
+  .on_middle_click(|cx| cx.audio().toggle_mute())
+  .on_right_click(|cx| menus::bar_menu(cx))
+  .on_click(move |cx| state::toggle(cx, Panel::Control));
+
+  let bluetooth = Button::new(
+    Text::new(GLYPH_BLUETOOTH).style(move || {
+      Style::new()
+        .font(nerd(bt_sz))
+        .line_height(1.0)
+        .color(if hover_bt.get() { muted() } else { secondary() })
+    }),
+  )
+  .accessible_name("Bluetooth")
+  .hovered(hover_bt)
+  .style(button_style)
+  .pressed_style(move || Style::new().scale(0.95))
+  .on_right_click(|cx| menus::bar_menu(cx))
+  .on_click(move |cx| state::toggle(cx, Panel::Control));
+
+  let controls = Row::new()
+    .align(Align::Center)
+    .gap(up(1.0, scale))
+    .style(move || {
+      Style::new()
+        .radius(radius)
+        .background(if control_hover.get() {
+          accent().with_alpha(0.18)
+        } else {
+          CLEAR
+        })
+        .transition(FADE)
+    })
+    .child(wifi)
+    .child(volume)
+    .child(bluetooth);
+
+  let battery_button = Button::new(
+    Icon::new(move || {
+      battery.with(|b| {
+        b.as_ref()
+          .map_or_else(|| named("battery-symbolic"), |b| named(&b.icon_name))
+      })
+    })
+    .size(sz)
+    .tint(move || Some(text())),
+  )
+  .accessible_name("Battery")
+  .visible(move || battery.with(|b| b.as_ref().is_some_and(|b| b.present)))
+  .style(button_style)
+  .hover_style(move || Style::new().background(hover()))
+  .on_right_click(|cx| menus::bar_menu(cx))
+  .on_click(move |cx| state::toggle(cx, Panel::Control));
+
+  let power = Button::new(
+    Text::new(GLYPH_POWER).style(move || {
+      Style::new()
+        .font(nerd(power_sz))
+        .line_height(1.0)
+        .color(if hover_power.get() {
+          muted()
+        } else {
+          danger()
+        })
+    }),
+  )
+  .accessible_name("Power and session")
+  .hovered(hover_power)
+  .style(button_style)
+  .pressed_style(move || Style::new().scale(0.95))
+  .on_right_click(|cx| menus::bar_menu(cx))
+  .on_click(move |cx| state::toggle(cx, Panel::Session));
+
+  Row::new()
+    .align(Align::Center)
+    .gap(up(2.0, scale))
+    .child(controls)
+    .child(battery_button)
+    .child(power)
 }
