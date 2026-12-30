@@ -297,6 +297,9 @@ hl.bind(mainMod .. " + CTRL + right", hl.dsp.window.swap({ direction = "right" }
 hl.bind(mainMod .. " + CTRL + up",    hl.dsp.window.swap({ direction = "up" }))
 hl.bind(mainMod .. " + CTRL + down",  hl.dsp.window.swap({ direction = "down" }))
 
+-- Cycle through windows on the current workspace
+hl.bind("ALT + Tab", hl.dsp.window.cycle_next())
+
 -- Move focus with mainMod + arrow keys
 hl.bind(mainMod .. " + left",  hl.dsp.focus({ direction = "left" }))
 hl.bind(mainMod .. " + right", hl.dsp.focus({ direction = "right" }))
