@@ -466,9 +466,9 @@ fn build_card(
                 .width(dot_w)
                 .height(dot_h)
                 .radius(dot_h / 2.0)
-                .background(accent())
+                .background(WHITE)
                 .opacity(if focused { 1.0 } else { 0.0 })
-                .shadow(Shadow::new(0.0, 0.0, 8.0, accent().with_alpha(0.55)))
+                .shadow(Shadow::new(0.0, 0.0, 8.0, WHITE.with_alpha(0.55)))
                 .transition(glow_t)
             })),
         )
@@ -559,7 +559,7 @@ fn build_card(
         .opacity((1.0 - fade.get()).clamp(0.0, 1.0))
     })
     .child(
-      Button::new(icon("view-app-grid-symbolic", side_icon, move || Some(accent())))
+      Button::new(icon("view-app-grid-symbolic", side_icon, move || Some(WHITE)))
         .accessible_name("Start")
         .style(move || {
           Style::new()

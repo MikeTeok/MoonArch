@@ -14,6 +14,8 @@ pub const SHELL_BG: Color = Color::rgba(0x23, 0x21, 0x36, 0x88);
 pub const BAR_BORDER: Color = Color::rgba(0x56, 0x52, 0x6e, 0x0);
 
 pub const CLEAR: Color = Color::rgba(0, 0, 0, 0);
+/// Fixed white for the dock launcher icon and focused-app pill.
+pub const WHITE: Color = Color::rgb(255, 255, 255);
 
 fn pal() -> config::Palette {
     config::palette()

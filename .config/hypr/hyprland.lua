@@ -253,6 +253,13 @@ hl.config({
     },
 })
 
+-- Keep the pointer in place when focus changes, such as clicking an app on the dock.
+hl.config({
+    cursor = {
+        no_warps = true,
+    },
+})
+
 hl.gesture({
     fingers = 3,
     direction = "horizontal",
