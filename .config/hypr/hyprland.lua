@@ -393,6 +393,17 @@ hl.window_rule({
 -- Frosted glass for warm-moon is requested by crab shell itself with
 -- PanelWindow::blur(rounded region) through ext-background-effect-v1, so
 -- the blur follows the rounded corners; no layer rules are needed here.
+-- Layer popups (Crabshell's right-click context menus) need blur_popups.
+hl.layer_rule({
+    name = "blur-bar-popups",
+    match = { namespace = "^warm-moon-bar$" },
+    blur_popups = true,
+})
+hl.layer_rule({
+    name = "blur-dock-popups",
+    match = { namespace = "^warm-moon-dock$" },
+    blur_popups = true,
+})
 
 -- Hyprland-run windowrule
 hl.window_rule({
