@@ -37,6 +37,17 @@ fn main() {
     let locked = cx.runtime_state("locked", false);
     let query = cx.signal(String::new());
     config::install(cx);
+    // Mirror the live Accent colour onto Hyprland's focused-window border.
+    // `cx.process` re-runs hyprctl whenever the palette changes and reaps the
+    // previous call; it also applies the saved accent at startup.
+    let _hypr_border = cx.process(move || {
+      let accent = config::palette().accent;
+      let script = format!(
+        r#"hl.config({{ general = {{ col = {{ active_border = "rgba({:02x}{:02x}{:02x}ff)" }} }} }})"#,
+        accent.r, accent.g, accent.b
+      );
+      vec!["hyprctl".to_owned(), "eval".to_owned(), script]
+    });
     let icon_theme = config::icon_theme();
     cx.set_icon_theme(icon_theme.clone());
     icons::apply_to_desktop(&icon_theme);
