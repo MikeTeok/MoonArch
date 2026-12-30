@@ -6,7 +6,19 @@ use crabshell::prelude::*;
 use std::time::Duration;
 
 const HIDE: Duration = Duration::from_millis(1500);
-const METER_H: f32 = 170.0;
+/// Warm Moon's volume popup geometry and colours: a narrow 27 x 134 pill
+/// with a #6e6e6e trough, theme-info fill from the bottom, and a dark Nerd
+/// Font speaker glyph near the bottom.
+const PILL_W: f32 = 27.0;
+const PILL_H: f32 = 134.0;
+const PILL_RADIUS: f32 = PILL_W / 2.0;
+const VOLUME_MAX: f32 = 101.0;
+const SPEAKER_GLYPH: &str = "\u{f026}";
+const GLYPH_SIZE: f32 = 25.0;
+const GLYPH_X: f32 = 3.0;
+const GLYPH_Y: f32 = 98.0;
+const TROUGH_COLOR: Color = Color::rgb(110, 110, 110);
+const GLYPH_COLOR: Color = Color::rgb(57, 53, 82);
 /// Warm Moon's entry spring (stiffness 380, damping coefficient 20). The
 /// ratio is 20 / (2 * sqrt(380)) ≈ 0.513, slightly underdamped so it passes
 /// the resting point and bounces back.
@@ -20,12 +32,12 @@ const SLIDE_OUT_TRANSITION: Transition = Transition::new(SLIDE_OUT_MS as u32).ea
 const SLIDE_OUT_LINGER: Duration = Duration::from_millis(SLIDE_OUT_MS + 30);
 /// Distance from the resting place to fully off-screen on the right; the
 /// window clips at the screen edge, so the pill and its shadow enter and leave
-/// from there. The wider Crabshell pill needs ~80 px to clear its shadow.
+/// from there. The wider shadow room needs ~80 px to clear the edge.
 const SLIDE_DISTANCE: f32 = 80.0;
 
 pub fn setup(cx: &Cx) {
   let sink = cx.audio().default_sink();
-  let volume = cx.memo(move || sink.with(|s| s.as_ref().map(|s| (s.volume_percent, s.muted))));
+  let volume = cx.memo(move || sink.with(|s| s.as_ref().map(|s| s.volume_percent)));
   let present = cx.signal(false);
   let leaving = cx.signal(false);
   let exit = cx.after(SLIDE_OUT_LINGER, move || {
@@ -38,7 +50,7 @@ pub fn setup(cx: &Cx) {
   }).stopped();
   cx.on_change(
     move || volume.get(),
-    move |_, _: &(u32, bool)| {
+    move |_, _: &u32| {
       present.set(true);
       leaving.set(false);
       exit.stop();
@@ -58,12 +70,7 @@ pub fn setup(cx: &Cx) {
   });
 }
 
-fn window(
-  cx: &Cx,
-  output: &Output,
-  volume: Memo<Option<(u32, bool)>>,
-  leaving: Signal<bool>,
-) -> PanelWindow {
+fn window(cx: &Cx, output: &Output, volume: Memo<Option<u32>>, leaving: Signal<bool>) -> PanelWindow {
   let rect = cx.signal(Rect::default());
   let offset = cx.animate_from(
     SLIDE_DISTANCE,
@@ -76,84 +83,58 @@ fn window(
       }
     },
   );
-  let is_muted = move || volume.with(|v| v.as_ref().is_some_and(|v| v.1));
-  let percent = move || volume.with(|v| v.as_ref().map_or(0, |v| v.0.min(100)));
-  let fill = move || percent() as f32 / 100.0;
-  let meter = Stack::new()
-    .style(
-      move || Style::new()
-        .width(28.0)
-        .height(METER_H)
-        .radius(14.0)
-        .background(crate::theme::muted().with_alpha(0x66 as f32 / 255.0))
-        .clip(true),
-    )
-    .child(Row::new().style(move || {
-      Style::new()
-        .left(0.0)
-        .right(0.0)
-        .bottom(0.0)
-        .height((fill() * METER_H).max(0.0))
-        .radius(14.0)
-        .background(if is_muted() { faint() } else { info() })
-        .transition(Transition::new(120))
-    }))
-    .child(
-      Icon::new(move || {
-        named(if is_muted() {
-          "audio-volume-muted-symbolic"
-        } else {
-          "audio-volume-high-symbolic"
-        })
-      })
-      .size(18)
-      .tint(move || Some(base()))
-      .style(
-        move || Style::new()
-          .left(5.0)
-          .bottom(7.0)
-          .transition(Transition::new(120)),
-      ),
-    );
+  let percent = move || volume.with(|v| v.as_ref().copied().unwrap_or(0).min(100));
+  let fill_h = move || (percent() as f32 / VOLUME_MAX * PILL_H).clamp(0.0, PILL_H);
 
-  let pill = Column::new()
+  let pill = Stack::new()
     .mapped_geometry(rect)
-    .align(Align::Center)
-    .gap(8)
-    .style(
-      move || Style::new()
-        .background(shell_bg())
-        .radius(26.0)
-        .border(1.0, bar_border())
-        .shadow(SHADOW)
-        .padding(12, 12)
-        .translate(offset.get(), 0.0),
+    .style(move || Style::new()
+      .width(PILL_W)
+      .height(PILL_H)
+      .radius(PILL_RADIUS)
+      .background(TROUGH_COLOR)
+      .shadow(SHADOW)
+      .clip(true)
+      .translate(offset.get(), 0.0))
+    .child(
+      Row::new().style(move || {
+        let h = fill_h();
+        let radius = PILL_RADIUS.min(PILL_W / 2.0).min(h / 2.0);
+        Style::new()
+          .left(0.0)
+          .right(0.0)
+          .bottom(0.0)
+          .height(h)
+          .radius(radius)
+          .background(info())
+      }),
     )
     .child(
-      Text::new(move || format!("{}", percent())).style(
+      Text::new(SPEAKER_GLYPH).style(
         move || Style::new()
-          .font(mono(12.0))
-          .color(text())
-          .text_align(TextAlign::Center),
+          .font(nerd(GLYPH_SIZE))
+          .color(GLYPH_COLOR)
+          .left(GLYPH_X)
+          .top(GLYPH_Y),
       ),
-    )
-    .child(meter)
-    .child(
-      Text::new(move || if is_muted() { "muted".to_string() } else { String::new() })
-        .style(move || Style::new().font(sans(10.0)).color(danger())),
     );
 
+  let info = cx.output_info(output.name());
   PanelWindow::new(output)
     .anchors(Edge::Top | Edge::Right)
-    .margins(Margins::new(430 - crate::panels::PAD_TOP as i32, 0, 0, 0))
+    .margins(move || {
+      let h = info.with(|i| i.as_ref().map_or(1080, |i| i.height)) as f32;
+      let top = (h * 0.43).round() as i32 - crate::panels::PAD_TOP as i32;
+      Margins::new(top.max(0), 0, 0, 0)
+    })
     .layer(Layer::Overlay)
     .exclusive_zone(-1)
     .keyboard_focus(KeyboardFocus::None)
     .mask(Region::empty())
     .fit_content(true)
     .namespace("warm-moon-osd")
-    .style(move || Style::new().font(sans(14.0)).color(text()))
-    .blur(crate::panels::rounded_region(rect, 26.0))
+    .style(move || Style::new().font(nerd(14.0)).color(text()))
+    .blur(crate::panels::rounded_region(rect, PILL_RADIUS))
     .child(
       Row::new()
         .style(
@@ -161,7 +142,8 @@ fn window(
             .padding_top(crate::panels::PAD_TOP)
             .padding_bottom(crate::panels::PAD_BOTTOM)
             .padding_left(crate::panels::PAD_SIDE)
-            .padding_right(crate::panels::PAD_RIGHT),
+            // The eww 98% x position leaves 11 px from the pill to the edge.
+            .padding_right(11),
         )
         .child(pill),
     )
