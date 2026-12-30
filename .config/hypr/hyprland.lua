@@ -452,4 +452,5 @@ end
 -- Keybindings added by hypr-keybind-manager
 hl.bind("SUPER + SHIFT + Right", hl.dsp.window.move({ workspace = "r+1" }))
 hl.bind("SUPER + SHIFT + Left", hl.dsp.window.move({ workspace = "r-1" }))
-hl.bind("SUPER + Tab", hl.dsp.focus({ workspace = "r+1" }))
+hl.bind("SUPER + Tab", hl.dsp.focus({ workspace = "m+1" }))
+hl.bind("SUPER + N", hl.dsp.focus({ workspace = "emptynm" }))
