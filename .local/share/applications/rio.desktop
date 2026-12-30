@@ -2,7 +2,7 @@
 Type=Application
 TryExec=rio
 Exec=rio
-Icon=com.alacritty.Alacritty
+Icon=kitty
 Terminal=false
 Categories=System;TerminalEmulator;
 
