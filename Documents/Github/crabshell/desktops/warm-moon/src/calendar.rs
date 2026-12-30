@@ -596,6 +596,7 @@ pub fn content(cx: &Cx, open: Signal<bool>, frame: Memo<CalendarFrame>) -> Stack
   }
   for i in 0..42_usize {
     let cell = move || grid_cells.with(|c| c[i]);
+    let hovered = cx.signal(false);
     grid = grid.child(
       Button::new(
         Stack::new()
@@ -612,6 +613,8 @@ pub fn content(cx: &Cx, open: Signal<bool>, frame: Memo<CalendarFrame>) -> Stack
                   accent()
                 } else if is_selected {
                   accent().with_alpha(0.22)
+                } else if hovered.get() {
+                  hover()
                 } else if inside {
                   overlay().with_alpha(0x66 as f32 / 255.0)
                 } else {
@@ -622,6 +625,7 @@ pub fn content(cx: &Cx, open: Signal<bool>, frame: Memo<CalendarFrame>) -> Stack
                 } else {
                   CLEAR
                 })
+                .transition(FADE)
                 .align_self(Align::Center)
                 .justify_self(Align::Center)
             }),
@@ -654,8 +658,8 @@ pub fn content(cx: &Cx, open: Signal<bool>, frame: Memo<CalendarFrame>) -> Stack
         let (date, _, _) = cell();
         format!("{} {}", month_name(date.month()), date.day())
       })
-      .style(move || Style::new().padding(0, 0).radius(10.0).transition(FADE))
-      .hover_style(move || Style::new().background(hover()))
+      .hovered(hovered)
+      .style(move || Style::new().padding(0, 0))
       .pressed_style(move || Style::new().scale(0.95))
       .on_click(move |_| {
         let date = grid_cells.with(|c| c[i].0);
