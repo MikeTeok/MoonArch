@@ -4,6 +4,7 @@ use crate::calendar;
 use crate::config;
 use crate::theme::*;
 use crabshell::prelude::*;
+use std::time::Duration;
 
 /// Warm Moon `.music_hbox` / `.music_vbox` measurements.
 pub const PANEL_PAD_X: f64 = 16.0;
@@ -153,6 +154,182 @@ pub fn scroll_title(
     .child(scroll_row)
 }
 
+fn fmt_time(d: Duration) -> String {
+  let s = d.as_secs();
+  format!("{}:{:02}", s / 60, s % 60)
+}
+
+/// Turns a player's art URL into one `cx.cover_art` accepts, or `""` so a
+/// lookup can fill in for players that send no artwork.
+fn normalize_art_url(url: &str) -> String {
+  let url = url.trim();
+  if url.starts_with("http://") || url.starts_with("https://") || url.starts_with("file://") {
+    return url.to_string();
+  }
+  if url.starts_with('/') {
+    return format!("file://{url}");
+  }
+  String::new()
+}
+
+fn percent_encode(s: &str) -> String {
+  let mut out = String::new();
+  for &b in s.as_bytes() {
+    if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
+      out.push(b as char);
+    } else {
+      out.push_str(&format!("%{b:02X}"));
+    }
+  }
+  out
+}
+
+fn search_term(p: &Player) -> String {
+  let artist = p
+    .artists
+    .iter()
+    .map(|a| a.trim())
+    .filter(|a| !a.is_empty())
+    .collect::<Vec<_>>()
+    .join(" ");
+  let title = p.title.trim();
+  match (artist.is_empty(), title.is_empty()) {
+    (true, true) => String::new(),
+    (true, false) => title.to_string(),
+    (false, true) => artist,
+    (false, false) => format!("{artist} {title}"),
+  }
+}
+
+fn parse_itunes_art(body: &str) -> Option<String> {
+  let json: crabshell::serde_json::Value = crabshell::serde_json::from_str(body).ok()?;
+  let first = json.get("results")?.as_array()?.first()?;
+  let art = first.get("artworkUrl100")?.as_str()?;
+  Some(art.replace("100x100bb", "300x300bb"))
+}
+
+fn parse_xesam_url(stdout: &str) -> String {
+  let needle = "'xesam:url': <'";
+  let Some(start) = stdout.find(needle) else {
+    return String::new();
+  };
+  let rest = &stdout[start + needle.len()..];
+  let Some(end) = rest.find("'>") else {
+    return String::new();
+  };
+  let url = rest[..end].trim();
+  if url.starts_with("http://") || url.starts_with("https://") {
+    url.to_string()
+  } else {
+    String::new()
+  }
+}
+
+fn decode_entities(value: &str) -> String {
+  value
+    .replace("&amp;", "&")
+    .replace("&quot;", "\"")
+    .replace("&#39;", "'")
+    .replace("&#x27;", "'")
+    .replace("&lt;", "<")
+    .replace("&gt;", ">")
+}
+
+fn attr_value<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
+  let lower = tag.to_ascii_lowercase();
+  let bytes = lower.as_bytes();
+  let mut search = 0;
+  while let Some(rel) = lower[search..].find(name) {
+    let i = search + rel;
+    let before_ok = i == 0 || !bytes[i - 1].is_ascii_alphanumeric();
+    let mut j = i + name.len();
+    if !before_ok {
+      search = j;
+      continue;
+    }
+    while j < bytes.len() && bytes[j].is_ascii_whitespace() {
+      j += 1;
+    }
+    if j >= bytes.len() || bytes[j] != b'=' {
+      search = j;
+      continue;
+    }
+    j += 1;
+    while j < bytes.len() && bytes[j].is_ascii_whitespace() {
+      j += 1;
+    }
+    if j >= bytes.len() {
+      return None;
+    }
+    let quote = bytes[j];
+    if quote == b'"' || quote == b'\'' {
+      j += 1;
+      let start = j;
+      while j < bytes.len() && bytes[j] != quote {
+        j += 1;
+      }
+      return tag.get(start..j);
+    }
+    let start = j;
+    while j < bytes.len() && !bytes[j].is_ascii_whitespace() && bytes[j] != b'>' {
+      j += 1;
+    }
+    return tag.get(start..j);
+  }
+  None
+}
+
+fn resolve_url(base: &str, candidate: &str) -> String {
+  if candidate.starts_with("http://") || candidate.starts_with("https://") {
+    return candidate.to_string();
+  }
+  if candidate.starts_with("//") {
+    return format!("https:{candidate}");
+  }
+  if candidate.starts_with('/') {
+    if let Some(scheme) = base.find("://") {
+      let after = &base[scheme + 3..];
+      let host_end = after
+        .find('/')
+        .map(|i| scheme + 3 + i)
+        .unwrap_or(base.len());
+      return format!("{}{}", &base[..host_end], candidate);
+    }
+  }
+  String::new()
+}
+
+/// Extracts the page's `og:image` (or Twitter card image) from HTML.
+fn parse_page_image(html: &str, page_url: &str) -> String {
+  let lower = html.to_ascii_lowercase();
+  let mut search = 0;
+  while let Some(rel) = lower[search..].find("<meta") {
+    let start = search + rel;
+    let end = lower[start..]
+      .find('>')
+      .map(|i| start + i)
+      .unwrap_or(lower.len());
+    let tag = &html[start..end];
+    let kind = attr_value(tag, "property")
+      .or_else(|| attr_value(tag, "name"))
+      .unwrap_or("");
+    if kind.eq_ignore_ascii_case("og:image") || kind.eq_ignore_ascii_case("twitter:image") {
+      if let Some(content) = attr_value(tag, "content") {
+        let decoded = decode_entities(content.trim());
+        let resolved = resolve_url(page_url, &decoded);
+        if !resolved.is_empty() {
+          return resolved;
+        }
+      }
+    }
+    search = end + 1;
+    if search >= lower.len() {
+      break;
+    }
+  }
+  String::new()
+}
+
 fn player(cx: &Cx) -> Memo<Option<Player>> {
   let players = cx.mpris().players();
   cx.memo(move || {
@@ -168,8 +345,87 @@ fn player(cx: &Cx) -> Memo<Option<Player>> {
 
 pub fn content(cx: &Cx, frame: Memo<calendar::DrawerFrame>) -> Stack {
   let player = player(cx);
+  let direct_art = cx.memo(move || {
+    player.with(|p| {
+      p.as_ref()
+        .map(|p| normalize_art_url(&p.art_url))
+        .unwrap_or_default()
+    })
+  });
+  // Players that send no `mpris:artUrl` (browsers, some streams) can still be
+  // illustrated: read the track page URL from MPRIS and take its og:image,
+  // falling back to an iTunes artwork search for songs.
+  let proc_id = cx.memo(move || {
+    player.with(|p| {
+      p.as_ref()
+        .filter(|p| normalize_art_url(&p.art_url).is_empty())
+        .map(|p| p.id.clone())
+        .unwrap_or_default()
+    })
+  });
+  let meta_proc = cx.process(move || {
+    let id = proc_id.get();
+    if id.is_empty() {
+      return Vec::new();
+    }
+    vec![
+      "gdbus".to_owned(),
+      "call".to_owned(),
+      "--session".to_owned(),
+      "--dest".to_owned(),
+      id,
+      "--object-path".to_owned(),
+      "/org/mpris/MediaPlayer2".to_owned(),
+      "--method".to_owned(),
+      "org.freedesktop.DBus.Properties.Get".to_owned(),
+      "org.mpris.MediaPlayer2.Player".to_owned(),
+      "Metadata".to_owned(),
+    ]
+  });
+  let page_url = cx.memo(move || parse_xesam_url(&meta_proc.stdout().get()));
+  let page = cx.http_get(move || page_url.get()).max_size(2 * 1024 * 1024);
+  let page_image = cx.memo(move || {
+    if page.loading().get() || page_url.get().is_empty() {
+      return String::new();
+    }
+    parse_page_image(&page.body().get().unwrap_or_default(), &page_url.get())
+  });
+  let itunes_url = cx.memo(move || {
+    if !direct_art.get().is_empty() || page.loading().get() || !page_image.get().is_empty() {
+      return String::new();
+    }
+    player.with(|p| {
+      let Some(p) = p.as_ref() else {
+        return String::new();
+      };
+      let term = search_term(p);
+      if term.is_empty() {
+        String::new()
+      } else {
+        format!(
+          "https://itunes.apple.com/search?term={}&media=music&entity=song&limit=1",
+          percent_encode(&term)
+        )
+      }
+    })
+  });
+  let itunes = cx.http_get(move || itunes_url.get()).max_size(512 * 1024);
+  let itunes_art = cx.memo(move || {
+    if itunes.loading().get() || itunes_url.get().is_empty() {
+      return String::new();
+    }
+    parse_itunes_art(&itunes.body().get().unwrap_or_default()).unwrap_or_default()
+  });
   let art_url = cx.memo(move || {
-    player.with(|p| p.as_ref().map(|p| p.art_url.clone()).unwrap_or_default())
+    let direct = direct_art.get();
+    if !direct.is_empty() {
+      return direct;
+    }
+    let page = page_image.get();
+    if !page.is_empty() {
+      return page;
+    }
+    itunes_art.get()
   });
   let cover = cx.cover_art(move || art_url.get());
   let art = cx.memo(move || cover.get());
@@ -353,13 +609,40 @@ pub fn content(cx: &Cx, frame: Memo<calendar::DrawerFrame>) -> Stack {
     .dragging(dragging)
     .style(
       move || Style::new()
-        .width(VBOX_W as f32)
+        .grow(1.0)
         .height(8.0)
         .radius(4.0)
         .background(Color::rgb(0x6e, 0x6e, 0x6e)),
     )
     .fill_style(move || Style::new().radius(4.0).background(secondary()))
     .handle_style(move || Style::new().width(1.0).height(1.0).background(CLEAR));
+
+  let time_now = cx.memo(move || {
+    let (_, at, len) = progress.get();
+    if dragging.get() {
+      fmt_time(len.mul_f32(value.get()))
+    } else {
+      fmt_time(at)
+    }
+  });
+  let time_total = cx.memo(move || fmt_time(progress.get().2));
+  let time_style = move || Style::new().font(mono(10.5)).color(muted());
+  let progress_row = Row::new()
+    .align(Align::Center)
+    .gap(6)
+    .style(move || Style::new().width(VBOX_W as f32).height(12.0))
+    .child(
+      Text::new(move || time_now.get())
+        .style(move || time_style().width(34.0)),
+    )
+    .child(bar)
+    .child(
+      Text::new(move || time_total.get()).style(move || {
+        time_style()
+          .width(34.0)
+          .text_align(TextAlign::End)
+      }),
+    );
 
   let vbox = Column::new()
     .style(move || Style::new().width(VBOX_W as f32).height(CONTENT_H as f32))
@@ -369,7 +652,7 @@ pub fn content(cx: &Cx, frame: Memo<calendar::DrawerFrame>) -> Stack {
     .child(Row::new().style(move || Style::new().height(4.0)))
     .child(controls)
     .child(Row::new().style(move || Style::new().height(6.0)))
-    .child(bar);
+    .child(progress_row);
 
   let body = Row::new()
     .align(Align::Start)

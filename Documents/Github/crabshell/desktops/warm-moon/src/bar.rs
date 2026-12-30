@@ -656,7 +656,8 @@ fn music_pill(cx: &Cx, scale: f32) -> (Row, Signal<bool>) {
   let play_sz = (14.0 * scale).max(8.0);
   let text_sz = (14.0 * scale).max(9.0);
   let item_pad = up(3.0, scale);
-  let control_style = move || Style::new().height(bar_h).padding(0, item_pad).transition(FADE);
+  let control_pad = up(6.0, scale);
+  let control_style = move || Style::new().height(bar_h).padding(0, control_pad).transition(FADE);
 
   let prev_hover = cx.signal(false);
   let play_hover = cx.signal(false);
@@ -734,7 +735,7 @@ fn music_pill(cx: &Cx, scale: f32) -> (Row, Signal<bool>) {
     cx.mpris().next(&id);
   });
 
-  let max_w = (180.0 * scale).max(40.0);
+  let max_w = (234.0 * scale).max(40.0);
   let label = Button::new(music::scroll_title(
     cx,
     title,
