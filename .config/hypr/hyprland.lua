@@ -398,11 +398,13 @@ hl.layer_rule({
     name = "blur-bar-popups",
     match = { namespace = "^warm-moon-bar$" },
     blur_popups = true,
+    ignore_alpha = 0.2,
 })
 hl.layer_rule({
     name = "blur-dock-popups",
     match = { namespace = "^warm-moon-dock$" },
     blur_popups = true,
+    ignore_alpha = 0.2,
 })
 
 -- Hyprland-run windowrule
