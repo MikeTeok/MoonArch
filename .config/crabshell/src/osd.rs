@@ -6,19 +6,13 @@ use crabshell::prelude::*;
 use std::time::Duration;
 
 const HIDE: Duration = Duration::from_millis(1500);
-/// Warm Moon's volume popup geometry and colours: a narrow 27 x 134 pill
-/// with a #6e6e6e trough, theme-info fill from the bottom, and a dark Nerd
-/// Font speaker glyph near the bottom.
-const PILL_W: f32 = 27.0;
-const PILL_H: f32 = 134.0;
+/// Warm Moon's volume popup geometry and colours: a 30 x 135 pill with a
+/// #6e6e6e trough and an accent-colored fill from the bottom.
+const PILL_W: f32 = 30.0;
+const PILL_H: f32 = 135.0;
 const PILL_RADIUS: f32 = PILL_W / 2.0;
 const VOLUME_MAX: f32 = 101.0;
-const SPEAKER_GLYPH: &str = "\u{f026}";
-const GLYPH_SIZE: f32 = 25.0;
-const GLYPH_X: f32 = 3.0;
-const GLYPH_Y: f32 = 98.0;
 const TROUGH_COLOR: Color = Color::rgb(110, 110, 110);
-const GLYPH_COLOR: Color = Color::rgb(57, 53, 82);
 /// Warm Moon's entry spring (stiffness 380, damping coefficient 20). The
 /// ratio is 20 / (2 * sqrt(380)) ≈ 0.513, slightly underdamped so it passes
 /// the resting point and bounces back.
@@ -38,6 +32,7 @@ const SLIDE_DISTANCE: f32 = 80.0;
 pub fn setup(cx: &Cx) {
   let sink = cx.audio().default_sink();
   let volume = cx.memo(move || sink.with(|s| s.as_ref().map(|s| s.volume_percent)));
+  let muted = cx.memo(move || sink.with(|s| s.as_ref().map(|s| s.muted)));
   let present = cx.signal(false);
   let leaving = cx.signal(false);
   let exit = cx.after(SLIDE_OUT_LINGER, move || {
@@ -64,13 +59,19 @@ pub fn setup(cx: &Cx) {
     let at = output.clone();
     cx.lazy_window(
       move || present.get() && here.get(),
-      move |cx| window(cx, &at, volume, leaving),
+      move |cx| window(cx, &at, volume, muted, leaving),
     );
     Vec::<PanelWindow>::new()
   });
 }
 
-fn window(cx: &Cx, output: &Output, volume: Memo<Option<u32>>, leaving: Signal<bool>) -> PanelWindow {
+fn window(
+  cx: &Cx,
+  output: &Output,
+  volume: Memo<Option<u32>>,
+  muted: Memo<Option<bool>>,
+  leaving: Signal<bool>,
+) -> PanelWindow {
   let rect = cx.signal(Rect::default());
   let offset = cx.animate_from(
     SLIDE_DISTANCE,
@@ -84,6 +85,7 @@ fn window(cx: &Cx, output: &Output, volume: Memo<Option<u32>>, leaving: Signal<b
     },
   );
   let percent = move || volume.with(|v| v.as_ref().copied().unwrap_or(0).min(100));
+  let is_muted = move || muted.with(|m| m.unwrap_or(false));
   let fill_h = move || (percent() as f32 / VOLUME_MAX * PILL_H).clamp(0.0, PILL_H);
 
   let pill = Stack::new()
@@ -106,17 +108,20 @@ fn window(cx: &Cx, output: &Output, volume: Memo<Option<u32>>, leaving: Signal<b
           .bottom(0.0)
           .height(h)
           .radius(radius)
-          .background(info())
+          .background(accent())
       }),
     )
     .child(
-      Text::new(SPEAKER_GLYPH).style(
-        move || Style::new()
-          .font(nerd(GLYPH_SIZE))
-          .color(GLYPH_COLOR)
-          .left(GLYPH_X)
-          .top(GLYPH_Y),
-      ),
+      Icon::new(move || {
+        named(if is_muted() {
+          "audio-volume-muted-symbolic"
+        } else {
+          "audio-volume-high-symbolic"
+        })
+      })
+      .size(18)
+      .tint(move || Some(base()))
+      .style(move || Style::new().left(6.0).bottom(7.0)),
     );
 
   let info = cx.output_info(output.name());
@@ -133,7 +138,7 @@ fn window(cx: &Cx, output: &Output, volume: Memo<Option<u32>>, leaving: Signal<b
     .mask(Region::empty())
     .fit_content(true)
     .namespace("warm-moon-osd")
-    .style(move || Style::new().font(nerd(14.0)).color(text()))
+    .style(move || Style::new().font(sans(14.0)).color(text()))
     .blur(crate::panels::rounded_region(rect, PILL_RADIUS))
     .child(
       Row::new()
