@@ -47,15 +47,15 @@ fn month_name(month: i8) -> &'static str {
   }
 }
 
-/// (day, in this month, is today) for a Monday-first 42-cell grid.
-fn cells(month: Date, today: Date) -> Vec<(i8, bool, bool)> {
+/// (date, in this month, is today) for a Monday-first 42-cell grid.
+fn cells(month: Date, today: Date) -> Vec<(Date, bool, bool)> {
   let first = month.first_of_month();
   let lead = first.weekday().to_monday_zero_offset() as i64;
   let start = first.checked_sub(lead.days()).unwrap_or(first);
   (0..42)
     .map(|i| {
       let d = start.checked_add(i.days()).unwrap_or(start);
-      (d.day(), d.month() == month.month(), d == today)
+      (d, d.month() == month.month(), d == today)
     })
     .collect()
 }
@@ -545,14 +545,16 @@ pub fn content(cx: &Cx, open: Signal<bool>, frame: Memo<CalendarFrame>) -> Stack
   let day = cx.clock(Precision::Day);
   let today = cx.memo(move || day.get().date());
   let shift = cx.signal(0_i32);
-  // Every fresh open returns to the current month, as Warm Moon's reset_today.
+  let shown = cx.memo(move || shift_month(today.get(), shift.get()));
+  let grid_cells = cx.memo(move || cells(shown.get(), today.get()));
+  let selected = cx.signal(today.get_untracked());
+  // Every fresh open returns to the current month and today's selection.
   cx.effect(move || {
     if open.get() {
       shift.set(0);
+      selected.set(today.get_untracked());
     }
   });
-  let shown = cx.memo(move || shift_month(today.get(), shift.get()));
-  let grid_cells = cx.memo(move || cells(shown.get(), today.get()));
 
   let nav = |glyph: &'static str, by: i32| {
     Button::new(icon(glyph, 16, move || Some(text())))
@@ -572,7 +574,10 @@ pub fn content(cx: &Cx, open: Signal<bool>, frame: Memo<CalendarFrame>) -> Stack
       Button::new(Text::new("Today").style(move || Style::new().font(sans(12.5)).color(accent())))
         .style(move || Style::new().padding(5, 10).radius(8.0))
         .hover_style(move || Style::new().background(highlight_med()))
-        .on_click(move |_| shift.set(0)),
+        .on_click(move |_| {
+          shift.set(0);
+          selected.set(today.get_untracked());
+        }),
     )
     .child(nav("go-previous-symbolic", -1))
     .child(nav("go-next-symbolic", 1));
@@ -592,42 +597,77 @@ pub fn content(cx: &Cx, open: Signal<bool>, frame: Memo<CalendarFrame>) -> Stack
   for i in 0..42_usize {
     let cell = move || grid_cells.with(|c| c[i]);
     grid = grid.child(
-      Stack::new()
-        .style(move || Style::new().height(34.0).width(42.0))
-        .child(
-          Row::new().style(move || {
-            let (_, inside, is_today) = cell();
-            Style::new()
-              .width(32.0)
-              .height(32.0)
-              .radius(16.0)
-              .background(if is_today {
-                accent()
-              } else if inside {
-                overlay().with_alpha(0x66 as f32 / 255.0)
-              } else {
-                CLEAR
-              })
-              .align_self(Align::Center)
-              .justify_self(Align::Center)
-          }),
-        )
-        .child(
-          Text::new(move || cell().0.to_string()).style(move || {
-            let (_, inside, is_today) = cell();
-            Style::new()
-              .font(sans(13.0))
-              .color(if is_today {
-                on_accent()
-              } else if inside {
-                text()
-              } else {
-                faint()
-              })
-              .align_self(Align::Center)
-              .justify_self(Align::Center)
-          }),
-        ),
+      Button::new(
+        Stack::new()
+          .style(move || Style::new().height(34.0).width(42.0))
+          .child(
+            Row::new().style(move || {
+              let (date, inside, is_today) = cell();
+              let is_selected = selected.get() == date;
+              Style::new()
+                .width(32.0)
+                .height(32.0)
+                .radius(16.0)
+                .background(if is_today {
+                  accent()
+                } else if is_selected {
+                  accent().with_alpha(0.22)
+                } else if inside {
+                  overlay().with_alpha(0x66 as f32 / 255.0)
+                } else {
+                  CLEAR
+                })
+                .border(1.0, if is_selected && !is_today {
+                  accent()
+                } else {
+                  CLEAR
+                })
+                .align_self(Align::Center)
+                .justify_self(Align::Center)
+            }),
+          )
+          .child(
+            Text::new(move || cell().0.day().to_string()).style(move || {
+              let (date, inside, is_today) = cell();
+              let is_selected = selected.get() == date;
+              Style::new()
+                .font(if is_selected && !is_today {
+                  medium(13.0)
+                } else {
+                  sans(13.0)
+                })
+                .color(if is_today {
+                  on_accent()
+                } else if is_selected {
+                  accent()
+                } else if inside {
+                  text()
+                } else {
+                  faint()
+                })
+                .align_self(Align::Center)
+                .justify_self(Align::Center)
+            }),
+          ),
+      )
+      .accessible_name(move || {
+        let (date, _, _) = cell();
+        format!("{} {}", month_name(date.month()), date.day())
+      })
+      .style(move || Style::new().padding(0, 0).radius(10.0).transition(FADE))
+      .hover_style(move || Style::new().background(hover()))
+      .pressed_style(move || Style::new().scale(0.95))
+      .on_click(move |_| {
+        let date = grid_cells.with(|c| c[i].0);
+        selected.set(date);
+        let current = shown.get_untracked();
+        let target = (date.year() as i32) * 12 + i32::from(date.month());
+        let now = (current.year() as i32) * 12 + i32::from(current.month());
+        let diff = target - now;
+        if diff != 0 {
+          shift.update(|m| *m += diff);
+        }
+      }),
     );
   }
 
