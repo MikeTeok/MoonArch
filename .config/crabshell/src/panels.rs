@@ -53,12 +53,14 @@ pub const RISE: Reveal = Reveal::slide(Edge::Bottom)
   .enter(Transition::new(260).easing(FLUID))
   .exit(EXIT);
 
-/// Control center uses the same emphasized open and ease-in close curves
-/// and timings as the calendar drawer, so its longer slide-down/slide-up
-/// travel decelerates smoothly instead of snapping in and crawling.
+/// Control center slides in with the emphasized opening curve. Its long
+/// slide-up closes on a full-length ease-in-out curve that settles gently:
+/// the tall card starts slowly, travels evenly across frames, and is fully
+/// off screen before `cx.popover` frees the window, so no stale last frame is
+/// left for the compositor to fade out.
 pub const CONTROL: Reveal = Reveal::slide(Edge::Top)
   .enter(Transition::new(420).easing(FLUID))
-  .exit(Transition::new(240).easing(Easing::Bezier(0.3, 0.0, 0.8, 0.15)));
+  .exit(Transition::new(420).easing(Easing::InOutQuart));
 
 type Build = fn(&Cx, &Output, Signal<bool>) -> PanelWindow;
 
