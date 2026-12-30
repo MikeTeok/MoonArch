@@ -229,6 +229,60 @@ pub fn dock(cx: &Cx, output: &Output) -> PanelWindow {
     }
   };
 
+  // Hyprland with `input:follow_mouse = 0` keeps pointer focus on a layer
+  // surface when the pointer moves onto an unfocused window, so the dock
+  // never receives `wl_pointer.leave` while the cursor is over an inactive
+  // window. Poll the compositor cursor only while the pointer is inside the
+  // dock, and clear hover once it leaves the dock's input mask.
+  let cursor_watch = cx.process(move || {
+    if inside.get() {
+      vec![
+        "sh",
+        "-c",
+        "while true; do hyprctl cursorpos 2>/dev/null; sleep 0.04; done",
+      ]
+    } else {
+      vec!["sleep", "86400"]
+    }
+  });
+  let _cursor_watch = cursor_watch.on_line(move |line| {
+    let mut parts = line.split(',');
+    let Some(x) = parts
+      .next()
+      .and_then(|value| value.trim().parse::<f32>().ok())
+    else {
+      return;
+    };
+    let Some(y) = parts
+      .next()
+      .and_then(|value| value.trim().parse::<f32>().ok())
+    else {
+      return;
+    };
+    let r = rect.get();
+    if r.width <= 0.0 || r.height <= 0.0 {
+      return;
+    }
+    let Some((ox, oy, oh)) = info.with(|i| {
+      i.as_ref()
+        .map(|i| (i.x as f32, i.y as f32, i.height as f32))
+    }) else {
+      return;
+    };
+    let wh = win_h() as f32;
+    let local_x = x - ox;
+    let local_y = y - (oy + oh - wh);
+    let within_x = local_x >= r.x && local_x <= r.x + r.width;
+    let within_y = if shown.get_untracked() {
+      local_y >= r.y && local_y <= wh + 1.0
+    } else {
+      local_y >= r.y + r.height - 1.0 && local_y <= wh + 1.0
+    };
+    if inside.get_untracked() && !(within_x && within_y) {
+      inside.set(false);
+    }
+  });
+
   let entries = cx.desktop_entries();
   let apps_sig = entries.applications();
   let apps = cx.memo(move || {
