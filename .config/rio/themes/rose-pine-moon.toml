@@ -1,13 +1,13 @@
 [colors]
-background = '#201727'
+background = '#201727' #201727
 foreground = '#e0def4'
 selection-background = '#44415a'
 selection-foreground = '#e0def4'
 
 cursor = '#e0def4'
 
-tabs = '#232136'
-tabs-active = '#393552'
+tabs = '#908caa'
+tabs-active = '#e0def4'
 
 black = '#393552'
 red = '#eb6f92'

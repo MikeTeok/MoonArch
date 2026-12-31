@@ -6,8 +6,8 @@ selection-foreground = '#575279'
 
 cursor = '#575279'
 
-tabs = '#faf4ed'
-tabs-active = '#f2e9e1'
+tabs = '#797593'
+tabs-active = '#575279'
 
 black = '#f2e9e1'
 red = '#b4637a'
