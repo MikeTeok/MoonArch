@@ -92,7 +92,10 @@ pub fn host(cx: &Cx) {
   ];
   for (which, build, reveal) in panels {
     let open = sh.panel(which);
-    cx.popover(open, reveal, move |cx, output| build(cx, output, open));
+    let popover = cx.popover(open, reveal, move |cx, output| build(cx, output, open));
+    if let Panel::Launcher = which {
+      popover.close_on_click_outside();
+    }
   }
 }
 

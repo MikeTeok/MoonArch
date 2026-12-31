@@ -73,6 +73,28 @@ fn menu_row(
 /// Opens a compact Warm Moon context menu anchored to the widget that received
 /// the click. Selecting an entry closes the popup and runs its action.
 pub fn open_items(cx: &Cx, items: Vec<Item>, edges: Anchors, gravity: Anchors) {
+  open_items_anchored(cx, items, edges, gravity, None);
+}
+
+/// Opens the same menu at a specific window-local rectangle, such as the
+/// pointer position from a right-click.
+pub fn open_items_at(
+  cx: &Cx,
+  items: Vec<Item>,
+  edges: Anchors,
+  gravity: Anchors,
+  anchor: Rect,
+) {
+  open_items_anchored(cx, items, edges, gravity, Some(anchor));
+}
+
+fn open_items_anchored(
+  cx: &Cx,
+  items: Vec<Item>,
+  edges: Anchors,
+  gravity: Anchors,
+  anchor: Option<Rect>,
+) {
   let has_checks = items.iter().any(|item| matches!(item, Item::Check { .. }));
   cx.open_popup(move |_cx| {
     let mut col = Column::new().gap(2).style(move || {
@@ -111,11 +133,15 @@ pub fn open_items(cx: &Cx, items: Vec<Item>, edges: Anchors, gravity: Anchors) {
         }
       }
     }
-    PopupWindow::new()
+    let popup = PopupWindow::new()
       .renderer(RenderBackend::Gpu)
       .edges(edges)
       .gravity(gravity)
-      .child(col)
+      .child(col);
+    match anchor {
+      Some(anchor) => popup.anchor(anchor),
+      None => popup,
+    }
   });
 }
 

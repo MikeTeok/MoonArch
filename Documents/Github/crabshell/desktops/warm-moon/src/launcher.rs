@@ -4,37 +4,17 @@
 
 use crate::state::{self, Panel};
 use crate::theme::*;
-use crate::{config, panels};
+use crate::{config, menus, panels};
 use crabshell::prelude::*;
 
 const WIDTH: f32 = 520.0;
 const TILE_WIDTH: f32 = 92.0;
 const APP_ICON: u32 = 40;
-const MENU_W: f32 = 190.0;
-const MENU_H: f32 = 144.0;
 const EDIT_W: f32 = WIDTH - 60.0;
 const EDIT_H: f32 = 236.0;
 
-#[derive(Clone)]
-struct LauncherMenu {
-  entry: DesktopEntry,
-  anchor: Rect,
-}
-
 fn desktop_icon(cx: &Cx, id: &str) -> IconSource {
   app_icon(cx, id, APP_ICON)
-}
-
-fn menu_row(label: impl IntoProp<String>, action: impl Fn(&Cx) + 'static) -> Button {
-  Button::new(
-    Text::new(label)
-      .elide(Elide::End)
-      .style(move || Style::new().font(sans(12.5)).color(text())),
-  )
-  .style(move || Style::new().height(32.0).width(180.0).padding(0, 10).radius(6.0))
-  .hover_style(move || Style::new().background(hover()))
-  .pressed_style(move || Style::new().scale(0.98))
-  .on_click(move |cx| action(cx))
 }
 
 fn info_field(label: &'static str, value: impl IntoProp<String>) -> Column {
@@ -51,8 +31,81 @@ fn info_field(label: &'static str, value: impl IntoProp<String>) -> Column {
     )
 }
 
+/// Right-click menu anchored at the pointer, using the shell's blurred
+/// context-menu popup.
+fn open_app_menu(
+  cx: &Cx,
+  entry: DesktopEntry,
+  anchor: Rect,
+  edit_app: Signal<Option<DesktopEntry>>,
+) {
+  let pinned = config::launcher_pinned().iter().any(|id| id == &entry.id);
+  let open_entry = entry.clone();
+  let pin_id = entry.id.clone();
+  let edit_entry = entry.clone();
+  let folder = entry
+    .path
+    .parent()
+    .unwrap_or(&entry.path)
+    .to_string_lossy()
+    .into_owned();
+  menus::open_items_at(
+    cx,
+    vec![
+      menus::Item::Action {
+        label: "Open".into(),
+        action: Box::new(move |cx| {
+          state::launch_entry(cx, &open_entry);
+          state::shell(cx).only(Panel::Launcher, false);
+        }),
+      },
+      menus::Item::Action {
+        label: if pinned {
+          "Unpin".into()
+        } else {
+          "Pin".into()
+        },
+        action: Box::new(move |_cx| {
+          if pinned {
+            config::unpin_launcher(&pin_id);
+          } else {
+            config::pin_launcher(&pin_id);
+          }
+        }),
+      },
+      menus::Item::Action {
+        label: "Edit".into(),
+        action: Box::new(move |_cx| {
+          edit_app.set(Some(edit_entry.clone()));
+        }),
+      },
+      menus::Item::Action {
+        label: "Show in folder".into(),
+        action: Box::new(move |cx| {
+          let cajonera = std::env::var_os("HOME")
+            .map(std::path::PathBuf::from)
+            .map(|home| home.join(".local/bin/cajonera"))
+            .unwrap_or_else(|| {
+              std::path::PathBuf::from("/home/miketeok/.local/bin/cajonera")
+            });
+          cx.exec_detached(vec![cajonera.to_string_lossy().into_owned(), folder.clone()]);
+          state::shell(cx).only(Panel::Launcher, false);
+        }),
+      },
+    ],
+    Edge::Top | Edge::Left,
+    Edge::Bottom | Edge::Right,
+    anchor,
+  );
+}
+
 /// An app tile in the grid: icon over a centred elided name.
-fn app_tile(cx: &Cx, entry: DesktopEntry, menu: Signal<Option<LauncherMenu>>) -> Stack {
+fn app_tile(
+  cx: &Cx,
+  entry: DesktopEntry,
+  show_all: Signal<bool>,
+  edit_app: Signal<Option<DesktopEntry>>,
+) -> Stack {
   let id = entry.id.clone();
   let name = entry.name.clone();
   let icon_cx = cx.clone();
@@ -61,6 +114,7 @@ fn app_tile(cx: &Cx, entry: DesktopEntry, menu: Signal<Option<LauncherMenu>>) ->
   let menu_entry = entry.clone();
   let launch_entry = entry;
   let tile_geom: Signal<Rect> = cx.signal(Rect::default());
+  let pointer: Signal<Option<Point>> = cx.signal(None);
   let button = Button::new(
     Column::new()
       .align(Align::Center)
@@ -77,6 +131,7 @@ fn app_tile(cx: &Cx, entry: DesktopEntry, menu: Signal<Option<LauncherMenu>>) ->
       ),
   )
   .geometry(tile_geom)
+  .pointer_position(pointer)
   .accessible_name(id)
   .style(
     move || Style::new()
@@ -87,29 +142,32 @@ fn app_tile(cx: &Cx, entry: DesktopEntry, menu: Signal<Option<LauncherMenu>>) ->
   )
   .hover_style(move || Style::new().background(highlight_med()))
   .pressed_style(move || Style::new().scale(0.96))
-  .on_right_click(move |_| {
-    menu.set(Some(LauncherMenu {
-      entry: menu_entry.clone(),
-      anchor: tile_geom.get_untracked(),
-    }));
+  .on_right_click(move |cx| {
+    let g = tile_geom.get_untracked();
+    let p = pointer
+      .get_untracked()
+      .unwrap_or(Point::new(TILE_WIDTH * 0.5, 43.0));
+    let anchor = Rect {
+      x: g.x + p.x,
+      y: g.y + p.y,
+      width: 1.0,
+      height: 1.0,
+    };
+    open_app_menu(cx, menu_entry.clone(), anchor, edit_app);
   })
   .on_click(move |cx| {
     state::launch_entry(cx, &launch_entry);
     state::shell(cx).only(Panel::Launcher, false);
   });
-  let pin_dot = Row::new()
-    .style(move || {
-      Style::new()
-        .width(6.0)
-        .height(6.0)
-        .radius(3.0)
-        .background(accent())
-        .left(TILE_WIDTH - 14.0)
-        .top(6.0)
-        .z(10)
-    })
-    .visible(move || config::pinned().iter().any(|id| id == &pin_id));
-  Stack::new().child(button).child(pin_dot)
+  let bookmark = icon("bookmark-add-symbolic", 12, move || Some(accent()))
+    .style(move || Style::new().left(TILE_WIDTH - 17.0).top(3.0).z(10))
+    .visible(move || {
+      show_all.get()
+        && config::launcher_pinned()
+          .iter()
+          .any(|id| id == &pin_id)
+    });
+  Stack::new().child(button).child(bookmark)
 }
 
 pub fn panel(cx: &Cx, output: &Output, open: Signal<bool>) -> PanelWindow {
@@ -120,7 +178,6 @@ pub fn panel(cx: &Cx, output: &Output, open: Signal<bool>) -> PanelWindow {
   let query = sh.query;
   let picked = cx.signal(0_usize);
   let show_all = cx.signal(false);
-  let app_menu: Signal<Option<LauncherMenu>> = cx.signal(None);
   let edit_app: Signal<Option<DesktopEntry>> = cx.signal(None);
 
   // Every app the launcher can show.
@@ -132,9 +189,9 @@ pub fn panel(cx: &Cx, output: &Output, open: Signal<bool>) -> PanelWindow {
         .collect::<Vec<_>>()
     })
   });
-  // Pinned apps, in dock order.
+  // Launcher favorites, in favorite order (separate from dock pins).
   let pinned_apps = cx.memo(move || {
-    let pinned = config::pinned();
+    let pinned = config::launcher_pinned();
     let all = all_apps.get();
     pinned
       .iter()
@@ -162,7 +219,6 @@ pub fn panel(cx: &Cx, output: &Output, open: Signal<bool>) -> PanelWindow {
       untrack(|| {
         query.set(String::new());
         show_all.set(false);
-        app_menu.set(None);
         edit_app.set(None);
       });
     }
@@ -188,7 +244,9 @@ pub fn panel(cx: &Cx, output: &Output, open: Signal<bool>) -> PanelWindow {
       let entry_cx = cx.clone();
       let icon_id = entry.with_untracked(|e| e.id.clone());
       let menu_entry = entry.with_untracked(|e| e.clone());
+      let favorite_id = icon_id.clone();
       let row_geom: Signal<Rect> = cx.signal(Rect::default());
+      let pointer: Signal<Option<Point>> = cx.signal(None);
       Button::new(
         Row::new()
           .align(Align::Center)
@@ -213,16 +271,32 @@ pub fn panel(cx: &Cx, output: &Output, open: Signal<bool>) -> PanelWindow {
                   .elide(Elide::End)
                   .style(move || Style::new().font(sans(11.5)).color(muted())),
               ),
+          )
+          .child(
+            icon("bookmark-add-symbolic", 12, move || Some(accent()))
+              .visible(move || {
+                config::launcher_pinned()
+                  .iter()
+                  .any(|id| id == &favorite_id)
+              }),
           ),
       )
       .geometry(row_geom)
+      .pointer_position(pointer)
       .style(move || Style::new().height(48.0).padding(0, 10).radius(8.0))
       .hover_style(move || Style::new().background(highlight_med()))
-      .on_right_click(move |_| {
-        app_menu.set(Some(LauncherMenu {
-          entry: menu_entry.clone(),
-          anchor: row_geom.get_untracked(),
-        }));
+      .on_right_click(move |cx| {
+        let g = row_geom.get_untracked();
+        let p = pointer
+          .get_untracked()
+          .unwrap_or(Point::new(WIDTH * 0.5, 24.0));
+        let anchor = Rect {
+          x: g.x + p.x,
+          y: g.y + p.y,
+          width: 1.0,
+          height: 1.0,
+        };
+        open_app_menu(cx, menu_entry.clone(), anchor, edit_app);
       })
       .on_click(move |cx| {
         let e = entry.get_untracked();
@@ -244,7 +318,7 @@ pub fn panel(cx: &Cx, output: &Output, open: Signal<bool>) -> PanelWindow {
     |e: &DesktopEntry| e.id.clone(),
     move |cx, entry| {
       let entry_value = entry.with_untracked(|e| e.clone());
-      app_tile(cx, entry_value, app_menu)
+      app_tile(cx, entry_value, show_all, edit_app)
     },
   );
   let grid_height = move || {
@@ -365,96 +439,6 @@ pub fn panel(cx: &Cx, output: &Output, open: Signal<bool>) -> PanelWindow {
         }),
     );
 
-  let pin_label = move || {
-    let Some(menu) = app_menu.get() else {
-      return "Pin".to_owned();
-    };
-    if config::pinned().iter().any(|id| id == &menu.entry.id) {
-      "Unpin".to_owned()
-    } else {
-      "Pin".to_owned()
-    }
-  };
-  let menu_backdrop = Button::new(Stack::new())
-    .visible(move || app_menu.get().is_some())
-    .style(move || {
-      let r = rect.get();
-      Style::new()
-        .left(0.0)
-        .top(0.0)
-        .width(r.width.max(0.0))
-        .height(r.height.max(0.0))
-        .z(30)
-    })
-    .on_right_click(move |_| app_menu.set(None))
-    .on_click(move |_| app_menu.set(None));
-  let app_context = Column::new()
-    .visible(move || app_menu.get().is_some())
-    .gap(2)
-    .style(move || {
-      let r = rect.get();
-      let Some(menu) = app_menu.get() else {
-        return Style::new().left(0.0).top(0.0).opacity(0.0).z(40);
-      };
-      let a = menu.anchor;
-      let left = (a.x - r.x + a.width - MENU_W)
-        .clamp(8.0, (r.width - MENU_W - 8.0).max(8.0));
-      let top = (a.y - r.y + a.height + 4.0)
-        .clamp(8.0, (r.height - MENU_H - 8.0).max(8.0));
-      Style::new()
-        .left(left)
-        .top(top)
-        .width(MENU_W)
-        .padding(5, 5)
-        .background(shell_bg())
-        .radius(10.0)
-        .border(1.0, border().with_alpha(0.55))
-        .color(text())
-        .font(sans(12.5))
-        .z(40)
-    })
-    .child(menu_row("Open", move |cx| {
-      if let Some(menu) = app_menu.get_untracked() {
-        state::launch_entry(cx, &menu.entry);
-        state::shell(cx).only(Panel::Launcher, false);
-      }
-    }))
-    .child(menu_row(pin_label, move |_cx| {
-      if let Some(menu) = app_menu.get_untracked() {
-        let id = menu.entry.id.clone();
-        if config::pinned().iter().any(|pinned| pinned == &id) {
-          config::unpin(&id);
-        } else {
-          config::pin(&id);
-        }
-      }
-      app_menu.set(None);
-    }))
-    .child(menu_row("Edit", move |_cx| {
-      if let Some(menu) = app_menu.get_untracked() {
-        app_menu.set(None);
-        edit_app.set(Some(menu.entry));
-      }
-    }))
-    .child(menu_row("Show in folder", move |cx| {
-      if let Some(menu) = app_menu.get_untracked() {
-        app_menu.set(None);
-        let cajonera = std::env::var_os("HOME")
-          .map(std::path::PathBuf::from)
-          .map(|home| home.join(".local/bin/cajonera"))
-          .unwrap_or_else(|| std::path::PathBuf::from("/home/miketeok/.local/bin/cajonera"));
-        let folder = menu
-          .entry
-          .path
-          .parent()
-          .unwrap_or(&menu.entry.path)
-          .to_string_lossy()
-          .into_owned();
-        cx.exec_detached(vec![cajonera.to_string_lossy().into_owned(), folder]);
-        state::shell(cx).only(Panel::Launcher, false);
-      }
-    }));
-
   let edit_backdrop = Button::new(Stack::new())
     .visible(move || edit_app.get().is_some())
     .style(move || {
@@ -563,12 +547,10 @@ pub fn panel(cx: &Cx, output: &Output, open: Signal<bool>) -> PanelWindow {
     .child(footer);
   let card_stack = Stack::new()
     .child(card)
-    .child(menu_backdrop)
-    .child(app_context)
     .child(edit_backdrop)
     .child(edit_modal);
 
-  panels::base(output)
+  let panel = panels::base(output)
     .anchors(Edge::Bottom | Edge::Left | Edge::Right)
     .margins(Margins::new(0, 0, 0, 0))
     .blur(panels::sliding_region(
@@ -616,5 +598,8 @@ pub fn panel(cx: &Cx, output: &Output, open: Signal<bool>) -> PanelWindow {
         }
       }
       false
-    })
+    });
+  // Use the popover's click-catcher instead of Hyprland's focus grab so an
+  // xdg_popup context menu can open from the launcher without clearing it.
+  panel.focus_grab(cx.signal(false))
 }

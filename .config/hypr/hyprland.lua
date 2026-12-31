@@ -407,6 +407,12 @@ hl.layer_rule({
     blur_popups = true,
     ignore_alpha = 0.2,
 })
+hl.layer_rule({
+    name = "blur-panel-popups",
+    match = { namespace = "^warm-moon-panel$" },
+    blur_popups = true,
+    ignore_alpha = 0.2,
+})
 
 -- Hyprland-run windowrule
 hl.window_rule({

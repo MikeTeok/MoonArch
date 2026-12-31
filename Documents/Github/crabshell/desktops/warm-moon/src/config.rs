@@ -436,6 +436,9 @@ pub struct Prefs {
   pub bar: BarPrefs,
   /// Desktop entry IDs pinned to the dock, in order.
   pub pinned: Vec<String>,
+  /// Desktop entry IDs pinned to the launcher (favorites), in order.
+  /// `None` until migrated from the old shared dock pin list.
+  pub launcher_pinned: Option<Vec<String>>,
   /// Icon theme directory name, shared by the shell and desktop apps.
   pub icon_theme: String,
 }
@@ -452,6 +455,7 @@ impl Default for Prefs {
         "rio".into(),
         "zen".into(),
       ],
+      launcher_pinned: None,
       icon_theme: crate::icons::DEFAULT.to_owned(),
     }
   }
@@ -463,6 +467,7 @@ struct Derived {
   dock: Memo<DockPrefs>,
   bar: Memo<BarPrefs>,
   pinned: Memo<Vec<String>>,
+  launcher_pinned: Memo<Vec<String>>,
   icon_theme: Memo<String>,
 }
 
@@ -476,12 +481,21 @@ thread_local! {
 /// Call once from the root closure before building any window.
 pub fn install(cx: &Cx) -> Signal<Prefs> {
   let prefs = cx.saved_state("warm-moon preferences", Prefs::default());
+  // Migrate the old shared dock/launcher pin list into a separate launcher
+  // favorites list once, then keep the two independent.
+  if prefs.with(|p| p.launcher_pinned.is_none()) {
+    let favorites = prefs.with(|p| p.pinned.clone());
+    prefs.update(|p| p.launcher_pinned = Some(favorites));
+  }
   let derived = Derived {
     palette: cx.memo(move || prefs.with(|p| p.palette)),
     opacity: cx.memo(move || prefs.with(|p| p.opacity)),
     dock: cx.memo(move || prefs.with(|p| p.dock)),
     bar: cx.memo(move || prefs.with(|p| p.bar).clamped()),
     pinned: cx.memo(move || prefs.with(|p| p.pinned.clone())),
+    launcher_pinned: cx.memo(move || {
+      prefs.with(|p| p.launcher_pinned.clone().unwrap_or_default())
+    }),
     icon_theme: cx.memo(move || prefs.with(|p| p.icon_theme.clone())),
   };
   PREFS.with(|slot| *slot.borrow_mut() = Some(prefs));
@@ -521,6 +535,17 @@ pub fn bar() -> BarPrefs {
 
 pub fn pinned() -> Vec<String> {
   DERIVED.with(|slot| slot.borrow().as_ref().expect("config::install").pinned.get())
+}
+
+pub fn launcher_pinned() -> Vec<String> {
+  DERIVED.with(|slot| {
+    slot
+      .borrow()
+      .as_ref()
+      .expect("config::install")
+      .launcher_pinned
+      .get()
+  })
 }
 
 pub fn icon_theme() -> String {
@@ -564,6 +589,23 @@ pub fn pin(id: &str) {
 
 pub fn unpin(id: &str) {
   update(|p| p.pinned.retain(|x| x != id));
+}
+
+pub fn pin_launcher(id: &str) {
+  update(|p| {
+    let list = p.launcher_pinned.get_or_insert_with(Vec::new);
+    if !list.iter().any(|x| x == id) {
+      list.push(id.to_owned());
+    }
+  });
+}
+
+pub fn unpin_launcher(id: &str) {
+  update(|p| {
+    if let Some(list) = &mut p.launcher_pinned {
+      list.retain(|x| x != id);
+    }
+  });
 }
 
 /// Saves a new order for the pinned entries loaded in the dock. Pinned ids
