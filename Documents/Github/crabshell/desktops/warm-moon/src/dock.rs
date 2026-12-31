@@ -10,6 +10,8 @@ use crate::panels;
 use crate::state::{self, Panel};
 use crate::theme::*;
 use crabshell::prelude::*;
+use std::cell::RefCell;
+use std::rc::Rc;
 use std::time::Duration;
 
 /// Desktop-entry aliases that identify an application's compositor windows.
@@ -93,6 +95,33 @@ fn zoom_at(
   (scale, shift, weight * progress)
 }
 
+/// Pinned apps that are currently mounted in the dock, in dock order.
+fn loaded_pinned(slots: &[(String, Signal<Rect>)], pinned: &[String]) -> Vec<String> {
+  pinned
+    .iter()
+    .filter(|id| slots.iter().any(|(slot_id, _)| slot_id == *id))
+    .cloned()
+    .collect()
+}
+
+/// Horizontal centres of the mounted slots for `loaded`.
+fn slot_centers(slots: &[(String, Signal<Rect>)], loaded: &[String]) -> Vec<f32> {
+  let mut centers: Vec<f32> = loaded
+    .iter()
+    .filter_map(|id| {
+      slots
+        .iter()
+        .find(|(slot_id, _)| slot_id == id)
+        .and_then(|(_, geom)| {
+          let g = geom.get_untracked();
+          (g.width > 0.0).then_some(g.x + g.width * 0.5)
+        })
+    })
+    .collect();
+  centers.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+  centers
+}
+
 pub fn dock(cx: &Cx, output: &Output) -> PanelWindow {
   let rect = cx.signal(Rect::default());
   let sh = state::shell(cx);
@@ -172,10 +201,13 @@ pub fn dock(cx: &Cx, output: &Output) -> PanelWindow {
   // so zoom follows the cursor continuously across the whole dock height.
   let pointer: Signal<Option<Point>> = cx.signal(None);
   let sensor_rect = cx.signal(Rect::default());
+  // True only while a pinned dock item is being dragged to a new slot.
+  let drag_gesture: Signal<bool> = cx.signal(false);
   cx.effect(move || {
     // Keep the dock out while the launcher is on screen, even when the
     // focused app overlaps it or the launcher holds the pointer grab.
-    let want_hide = overlaps.get() && !inside.get() && !launcher_open.get();
+    let want_hide =
+      overlaps.get() && !inside.get() && !launcher_open.get() && !drag_gesture.get();
     if want_hide && shown.get_untracked() {
       shown.set(false);
     } else if !want_hide && !shown.get_untracked() {
@@ -278,7 +310,10 @@ pub fn dock(cx: &Cx, output: &Output) -> PanelWindow {
     } else {
       local_y >= r.y + r.height - 1.0 && local_y <= wh + 1.0
     };
-    if inside.get_untracked() && !(within_x && within_y) {
+    if inside.get_untracked()
+      && !drag_gesture.get_untracked()
+      && !(within_x && within_y)
+    {
       inside.set(false);
     }
   });
@@ -332,10 +367,9 @@ pub fn dock(cx: &Cx, output: &Output) -> PanelWindow {
   });
   let key = cx.memo(move || {
     format!(
-      "{:?}|{:?}|{:?}|{}",
+      "{:?}|{:?}|{}",
       config::dock(),
       config::palette(),
-      config::pinned(),
       sh.dock_restart.get()
     )
   });
@@ -358,6 +392,7 @@ pub fn dock(cx: &Cx, output: &Output) -> PanelWindow {
           rect,
           sensor_rect,
           pointer,
+          drag_gesture,
           apps,
           fade,
           inside,
@@ -552,6 +587,7 @@ fn build_card(
   rect: Signal<Rect>,
   sensor_rect: Signal<Rect>,
   pointer: Signal<Option<Point>>,
+  drag_gesture: Signal<bool>,
   apps: Memo<Vec<DesktopEntry>>,
   fade: ReadSignal<f32>,
   inside: Signal<bool>,
@@ -592,12 +628,33 @@ fn build_card(
   let side_pad = ((icon_f * 0.22) * gap_scale).round() as u32;
   let side_radius = (m.radius * 0.7).max(6.0);
 
+  // Lightweight drag reorder state. Only the single overlay reads the
+  // pointer animation each frame; the items just hide/show via `drag_id`.
+  let drag_id: Signal<Option<String>> = cx.signal(None);
+  let drag_target_x: Signal<f32> = cx.signal(0.0);
+  let press_x: Signal<Option<f32>> = cx.signal(None);
+  let slot_geoms: Rc<RefCell<Vec<(String, Signal<Rect>)>>> = Rc::new(RefCell::new(Vec::new()));
+  let overlay_x = cx.animation(move || drag_target_x.get(), move_t);
+  let settle_timer = cx
+    .after(Duration::from_millis(move_ms.max(1) as u64), move || {
+      if !drag_gesture.get_untracked() {
+        drag_id.set(None);
+      }
+    })
+    .stopped();
+
   // Global zoom envelope: fades in when the pointer enters the dock hover
   // region and out when it leaves, while the per-icon spread follows the
   // pointer continuously. Keep the last cursor x while the pointer is away
   // so the exit animation zooms back down in place instead of snapping.
   let zoom_progress = cx.animate(
-    move || if inside.get() && shown.get() { 1.0_f32 } else { 0.0_f32 },
+    move || {
+      if inside.get() && shown.get() && !drag_gesture.get() {
+        1.0_f32
+      } else {
+        0.0_f32
+      }
+    },
     zoom_t,
   );
   let cursor_x: Signal<Option<f32>> = cx.signal(None);
@@ -630,6 +687,14 @@ fn build_card(
         // The icon's base box in window coordinates; transforms do not move
         // it, so zoom can measure pointer distance from a stable center.
         let geom: Signal<Rect> = cx.signal(Rect::default());
+        {
+          let mut slots = slot_geoms.borrow_mut();
+          if let Some((_, slot)) = slots.iter_mut().find(|(key, _)| key == &id) {
+            *slot = geom;
+          } else {
+            slots.push((id.clone(), geom));
+          }
+        }
 
         // Focused-application gradient glow, faded over Focus glow time.
         let glow_ident = ident.clone();
@@ -742,6 +807,118 @@ fn build_card(
             .background(overlay().with_alpha(0.65))
             .transition(click_t)
         })
+        .on_press(move |_| {
+          press_x.set(
+            pointer
+              .get_untracked()
+              .map(|p| sensor_rect.get_untracked().x + p.x),
+          );
+        })
+        .on_drag({
+          let drag_this_id = id.clone();
+          let slots = Rc::clone(&slot_geoms);
+          move |_cx, drag| match drag.phase {
+            DragPhase::Start => {
+              let pinned_now = config::pinned();
+              if !pinned_now.iter().any(|pinned| pinned == &drag_this_id) {
+                return;
+              }
+              let loaded = {
+                let slots = slots.borrow();
+                loaded_pinned(&slots, &pinned_now)
+              };
+              if loaded.len() < 2 {
+                return;
+              }
+              let start_x = press_x
+                .get_untracked()
+                .or_else(|| {
+                  pointer
+                    .get_untracked()
+                    .map(|p| sensor_rect.get_untracked().x + p.x)
+                })
+                .unwrap_or_else(|| {
+                  let g = geom.get_untracked();
+                  g.x + g.width * 0.5
+                });
+              drag_gesture.set(true);
+              drag_id.set(Some(drag_this_id.clone()));
+              drag_target_x.set(start_x);
+              overlay_x.jump();
+              settle_timer.stop();
+              press_x.set(None);
+            }
+            DragPhase::Move => {
+              if drag_id.get_untracked().as_deref() != Some(drag_this_id.as_str()) {
+                return;
+              }
+              let Some(raw_x) = pointer
+                .get_untracked()
+                .map(|p| sensor_rect.get_untracked().x + p.x)
+              else {
+                return;
+              };
+              let pinned_now = config::pinned();
+              let (loaded, centers) = {
+                let slots = slots.borrow();
+                let loaded = loaded_pinned(&slots, &pinned_now);
+                let centers = slot_centers(&slots, &loaded);
+                (loaded, centers)
+              };
+              if loaded.len() < 2 || centers.len() < loaded.len() {
+                return;
+              }
+              let target_x = raw_x.clamp(centers[0], centers[centers.len() - 1]);
+              drag_target_x.set(target_x);
+              overlay_x.jump();
+              let target = centers
+                .iter()
+                .enumerate()
+                .min_by(|(_, a), (_, b)| {
+                  (*a - target_x)
+                    .abs()
+                    .partial_cmp(&(*b - target_x).abs())
+                    .unwrap_or(std::cmp::Ordering::Equal)
+                })
+                .map(|(index, _)| index)
+                .unwrap_or(0);
+              if let Some(from) = loaded.iter().position(|pinned| pinned == &drag_this_id)
+                && target != from
+                && target < loaded.len()
+              {
+                let mut order = loaded;
+                let moved = order.remove(from);
+                order.insert(target, moved);
+                config::reorder_pinned(&order);
+              }
+            }
+            DragPhase::End => {
+              if drag_id.get_untracked().as_deref() != Some(drag_this_id.as_str()) {
+                return;
+              }
+              drag_gesture.set(false);
+              let pinned_now = config::pinned();
+              let slot_x = {
+                let slots = slots.borrow();
+                let loaded = loaded_pinned(&slots, &pinned_now);
+                let centers = slot_centers(&slots, &loaded);
+                let target = drag_target_x.get_untracked();
+                centers
+                  .into_iter()
+                  .min_by(|a, b| {
+                    (*a - target)
+                      .abs()
+                      .partial_cmp(&(*b - target).abs())
+                      .unwrap_or(std::cmp::Ordering::Equal)
+                  })
+                  .unwrap_or(target)
+              };
+              drag_target_x.set(slot_x);
+              settle_timer.restart();
+              press_x.set(None);
+            }
+          }
+        })
         .on_right_click(move |cx| dock_item_menu(cx, &menu_entry, &menu_ident, toplevels))
         .on_click(move |cx| {
           let matching: Vec<Toplevel> = toplevels
@@ -780,11 +957,80 @@ fn build_card(
             }
           }
         });
-        Stack::new().geometry(geom).child(glow_layer).child(button)
+        let hide_id = id.clone();
+        Stack::new()
+          .geometry(geom)
+          .style(move || {
+            let hidden = drag_id.get().as_deref() == Some(hide_id.as_str());
+            Style::new().opacity(if hidden { 0.0 } else { 1.0 })
+          })
+          .child(glow_layer)
+          .child(button)
       },
     )
     .displaced(move_t)
     .exit(Duration::from_millis(move_ms as u64));
+
+  // One overlay icon follows the pointer during a drag and settles into its
+  // slot on release. Keeping this to a single widget means the other dock
+  // items don't re-run reactive style work every drag frame.
+  let icons_geom: Signal<Rect> = cx.signal(Rect::default());
+  let overlay_cx = cx.clone();
+  let overlay = Column::new()
+    .align(Align::Center)
+    .gap(dot_gap.round() as u32)
+    .padding(btn_v, btn_h)
+    .visible(move || drag_id.get().is_some())
+    .style(move || {
+      let g = icons_geom.get();
+      let x = overlay_x.value().get();
+      let gesture = drag_gesture.get();
+      let amount = config::dock().zoom_amount.clamp(0.0, 80.0);
+      let (scale_now, shift, lift_weight) = zoom_at(
+        cursor_x.get(),
+        x,
+        icon_f,
+        amount,
+        zoom_progress.get(),
+      );
+      let lift_scale = (amount / 38.0).clamp(0.0, 1.5);
+      let item_w = icon_f + 2.0 * btn_h as f32;
+      Style::new()
+        .left(x - g.x - item_w * 0.5)
+        .top(0.0)
+        .scale(if gesture { 1.05 } else { scale_now })
+        .translate(
+          if gesture { 0.0 } else { shift },
+          if gesture {
+            0.0
+          } else {
+            lift_weight * lift_amount * lift_scale
+          },
+        )
+        .origin(0.5, 1.0)
+        .z(20)
+    })
+    .child(
+      Icon::new(move || {
+        if let Some(id) = drag_id.get() {
+          app_icon(&overlay_cx, &id, icon_size)
+        } else {
+          app_icon(&overlay_cx, "application-x-executable", icon_size)
+        }
+      })
+      .fallback("application-x-executable-symbolic")
+      .size(icon_size),
+    )
+    .child(Row::new().style(move || {
+      Style::new()
+        .width(dot_w)
+        .height(dot_h)
+        .opacity(0.0)
+    }));
+  let icons_stack = Stack::new()
+    .geometry(icons_geom)
+    .child(icons)
+    .child(overlay);
 
   let card = Row::new()
     .geometry(rect)
@@ -822,7 +1068,7 @@ fn build_card(
           .background(highlight_med())
       }),
     )
-    .child(icons)
+    .child(icons_stack)
     .child(Row::new().style(move || {
       Style::new()
         .width(1.0)
