@@ -4,24 +4,27 @@
 
 use crate::state::{self, Panel};
 use crate::theme::*;
-use crate::panels;
+use crate::{config, panels};
 use crabshell::prelude::*;
 
-const WIDTH: f32 = 640.0;
+const WIDTH: f32 = 520.0;
+const TILE_WIDTH: f32 = 92.0;
 const APP_ICON: u32 = 40;
 
 fn desktop_icon(cx: &Cx, id: &str) -> IconSource {
   app_icon(cx, id, APP_ICON)
 }
 
-/// A pinned app tile in the grid: icon over a centred elided name.
-fn app_tile(cx: &Cx, entry: DesktopEntry) -> Button {
+/// An app tile in the grid: icon over a centred elided name.
+fn app_tile(cx: &Cx, entry: DesktopEntry) -> Stack {
   let id = entry.id.clone();
   let name = entry.name.clone();
   let icon_cx = cx.clone();
   let query_id = id.clone();
+  let pin_id = id.clone();
+  let toggle_id = id.clone();
   let launch_entry = entry;
-  Button::new(
+  let button = Button::new(
     Column::new()
       .align(Align::Center)
       .gap(6)
@@ -33,23 +36,43 @@ fn app_tile(cx: &Cx, entry: DesktopEntry) -> Button {
       .child(
         Text::new(name)
           .elide(Elide::End)
-          .style(move || Style::new().font(sans(12.5)).color(text()).max_width(86.0)),
+          .style(move || Style::new().font(sans(12.5)).color(text()).max_width(TILE_WIDTH - 12.0)),
       ),
   )
-  .accessible_name(id.clone())
+  .accessible_name(id)
   .style(
     move || Style::new()
-      .width(100.0)
+      .width(TILE_WIDTH)
       .height(86.0)
       .padding(8, 4)
       .radius(8.0),
   )
   .hover_style(move || Style::new().background(highlight_med()))
   .pressed_style(move || Style::new().scale(0.96))
+  .on_right_click(move |_| {
+    if config::pinned().iter().any(|id| id == &toggle_id) {
+      config::unpin(&toggle_id);
+    } else {
+      config::pin(&toggle_id);
+    }
+  })
   .on_click(move |cx| {
     state::launch_entry(cx, &launch_entry);
     state::shell(cx).only(Panel::Launcher, false);
-  })
+  });
+  let pin_dot = Row::new()
+    .style(move || {
+      Style::new()
+        .width(6.0)
+        .height(6.0)
+        .radius(3.0)
+        .background(accent())
+        .left(TILE_WIDTH - 14.0)
+        .top(6.0)
+        .z(10)
+    })
+    .visible(move || config::pinned().iter().any(|id| id == &pin_id));
+  Stack::new().child(button).child(pin_dot)
 }
 
 pub fn panel(cx: &Cx, output: &Output, open: Signal<bool>) -> PanelWindow {
@@ -59,8 +82,9 @@ pub fn panel(cx: &Cx, output: &Output, open: Signal<bool>) -> PanelWindow {
   let apps_sig = entries.applications();
   let query = sh.query;
   let picked = cx.signal(0_usize);
+  let show_all = cx.signal(false);
 
-  // All visible apps for the pinned grid.
+  // Every app the launcher can show.
   let all_apps = cx.memo(move || {
     apps_sig.with(|all| {
       all.iter()
@@ -68,6 +92,22 @@ pub fn panel(cx: &Cx, output: &Output, open: Signal<bool>) -> PanelWindow {
         .cloned()
         .collect::<Vec<_>>()
     })
+  });
+  // Pinned apps, in dock order.
+  let pinned_apps = cx.memo(move || {
+    let pinned = config::pinned();
+    let all = all_apps.get();
+    pinned
+      .iter()
+      .filter_map(|id| all.iter().find(|e| &e.id == id).cloned())
+      .collect::<Vec<_>>()
+  });
+  let grid_apps = cx.memo(move || {
+    if show_all.get() {
+      all_apps.get()
+    } else {
+      pinned_apps.get()
+    }
   });
   // Search results for the current query.
   let results = cx.memo({
@@ -80,7 +120,10 @@ pub fn panel(cx: &Cx, output: &Output, open: Signal<bool>) -> PanelWindow {
   });
   cx.effect(move || {
     if !open.get() {
-      untrack(|| query.set(String::new()));
+      untrack(|| {
+        query.set(String::new());
+        show_all.set(false);
+      });
     }
   });
 
@@ -103,6 +146,7 @@ pub fn panel(cx: &Cx, output: &Output, open: Signal<bool>) -> PanelWindow {
     move |cx, entry| {
       let entry_cx = cx.clone();
       let icon_id = entry.with_untracked(|e| e.id.clone());
+      let pin_id = icon_id.clone();
       Button::new(
         Row::new()
           .align(Align::Center)
@@ -131,6 +175,13 @@ pub fn panel(cx: &Cx, output: &Output, open: Signal<bool>) -> PanelWindow {
       )
       .style(move || Style::new().height(48.0).padding(0, 10).radius(8.0))
       .hover_style(move || Style::new().background(highlight_med()))
+      .on_right_click(move |_| {
+        if config::pinned().iter().any(|id| id == &pin_id) {
+          config::unpin(&pin_id);
+        } else {
+          config::pin(&pin_id);
+        }
+      })
       .on_click(move |cx| {
         let e = entry.get_untracked();
         state::launch_entry(cx, &e);
@@ -144,25 +195,58 @@ pub fn panel(cx: &Cx, output: &Output, open: Signal<bool>) -> PanelWindow {
   .highlight(move || Some(Style::new().background(highlight_med()).radius(8.0)))
   .visible(searching);
 
-  // The pinned grid.
+  // Pinned apps, or every app after pressing Show all.
   let grid = Grid::new().columns(5).gap(4);
   let grid = grid.children_keyed(
-    move || all_apps.get(),
+    move || grid_apps.get(),
     |e: &DesktopEntry| e.id.clone(),
     move |cx, entry| {
       let entry_value = entry.with_untracked(|e| e.clone());
       app_tile(cx, entry_value)
     },
   );
+  let grid_height = move || {
+    let rows = grid_apps.with(Vec::len).div_ceil(5).clamp(1, 4) as u32;
+    (rows * 86 + rows.saturating_sub(1) * 4) as f32
+  };
+  let grid_view = ScrollView::new(grid)
+    .style(move || Style::new().width(WIDTH - 36.0).height(grid_height()));
+  let header = Row::new()
+    .align(Align::Center)
+    .justify(Justify::SpaceBetween)
+    .style(move || Style::new().width(WIDTH - 36.0))
+    .child(
+      Text::new(move || {
+        if show_all.get() {
+          "All apps".to_owned()
+        } else {
+          "Pinned".to_owned()
+        }
+      })
+      .style(move || Style::new().font(medium(14.0)).color(text()).padding(0, 0)),
+    )
+    .child(
+      Button::new(
+        Text::new(move || {
+          if show_all.get() {
+            "Show pinned".to_owned()
+          } else {
+            "Show all".to_owned()
+          }
+        })
+        .style(move || Style::new().font(sans(12.0)).color(muted())),
+      )
+      .style(move || Style::new().padding(4, 8).radius(6.0))
+      .hover_style(move || Style::new().background(highlight_med()))
+      .pressed_style(move || Style::new().scale(0.96))
+      .on_click(move |_| show_all.update(|value| *value = !*value)),
+    );
   let pinned = Column::new()
     .gap(10)
     .style(move || Style::new().width(WIDTH - 36.0))
     .visible(move || !searching())
-    .child(
-      Text::new("Pinned")
-        .style(move || Style::new().font(medium(14.0)).color(text()).padding(0, 0)),
-    )
-    .child(ScrollView::new(grid).style(move || Style::new().width(WIDTH - 36.0).height(390.0)));
+    .child(header)
+    .child(grid_view);
 
   // Search field, like the rounded Windows 11 search box.
   let search = Row::new()
