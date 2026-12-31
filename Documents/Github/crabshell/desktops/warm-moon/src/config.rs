@@ -565,3 +565,23 @@ pub fn pin(id: &str) {
 pub fn unpin(id: &str) {
   update(|p| p.pinned.retain(|x| x != id));
 }
+
+/// Saves a new order for the pinned entries that are loaded in the dock.
+/// Pinned ids that could not be loaded stay at the end so a reorder never
+/// drops them from the user's settings.
+pub fn reorder_pinned(loaded: &[String]) {
+  if loaded.is_empty() {
+    return;
+  }
+  update(|p| {
+    let mut next = loaded.to_vec();
+    for id in &p.pinned {
+      if !next.iter().any(|x| x == id) {
+        next.push(id.clone());
+      }
+    }
+    if next != p.pinned {
+      p.pinned = next;
+    }
+  });
+}
