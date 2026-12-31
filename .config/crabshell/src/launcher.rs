@@ -10,20 +10,57 @@ use crabshell::prelude::*;
 const WIDTH: f32 = 520.0;
 const TILE_WIDTH: f32 = 92.0;
 const APP_ICON: u32 = 40;
+const MENU_W: f32 = 190.0;
+const MENU_H: f32 = 144.0;
+const EDIT_W: f32 = WIDTH - 60.0;
+const EDIT_H: f32 = 236.0;
+
+#[derive(Clone)]
+struct LauncherMenu {
+  entry: DesktopEntry,
+  anchor: Rect,
+}
 
 fn desktop_icon(cx: &Cx, id: &str) -> IconSource {
   app_icon(cx, id, APP_ICON)
 }
 
+fn menu_row(label: impl IntoProp<String>, action: impl Fn(&Cx) + 'static) -> Button {
+  Button::new(
+    Text::new(label)
+      .elide(Elide::End)
+      .style(move || Style::new().font(sans(12.5)).color(text())),
+  )
+  .style(move || Style::new().height(32.0).width(180.0).padding(0, 10).radius(6.0))
+  .hover_style(move || Style::new().background(hover()))
+  .pressed_style(move || Style::new().scale(0.98))
+  .on_click(move |cx| action(cx))
+}
+
+fn info_field(label: &'static str, value: impl IntoProp<String>) -> Column {
+  Column::new()
+    .gap(2)
+    .child(
+      Text::new(label).style(move || Style::new().font(medium(11.5)).color(muted())),
+    )
+    .child(
+      Text::new(value)
+        .max_lines(2)
+        .elide(Elide::End)
+        .style(move || Style::new().font(mono(12.5)).color(text()).max_width(EDIT_W - 32.0)),
+    )
+}
+
 /// An app tile in the grid: icon over a centred elided name.
-fn app_tile(cx: &Cx, entry: DesktopEntry) -> Stack {
+fn app_tile(cx: &Cx, entry: DesktopEntry, menu: Signal<Option<LauncherMenu>>) -> Stack {
   let id = entry.id.clone();
   let name = entry.name.clone();
   let icon_cx = cx.clone();
   let query_id = id.clone();
   let pin_id = id.clone();
-  let toggle_id = id.clone();
+  let menu_entry = entry.clone();
   let launch_entry = entry;
+  let tile_geom: Signal<Rect> = cx.signal(Rect::default());
   let button = Button::new(
     Column::new()
       .align(Align::Center)
@@ -39,6 +76,7 @@ fn app_tile(cx: &Cx, entry: DesktopEntry) -> Stack {
           .style(move || Style::new().font(sans(12.5)).color(text()).max_width(TILE_WIDTH - 12.0)),
       ),
   )
+  .geometry(tile_geom)
   .accessible_name(id)
   .style(
     move || Style::new()
@@ -50,11 +88,10 @@ fn app_tile(cx: &Cx, entry: DesktopEntry) -> Stack {
   .hover_style(move || Style::new().background(highlight_med()))
   .pressed_style(move || Style::new().scale(0.96))
   .on_right_click(move |_| {
-    if config::pinned().iter().any(|id| id == &toggle_id) {
-      config::unpin(&toggle_id);
-    } else {
-      config::pin(&toggle_id);
-    }
+    menu.set(Some(LauncherMenu {
+      entry: menu_entry.clone(),
+      anchor: tile_geom.get_untracked(),
+    }));
   })
   .on_click(move |cx| {
     state::launch_entry(cx, &launch_entry);
@@ -83,6 +120,8 @@ pub fn panel(cx: &Cx, output: &Output, open: Signal<bool>) -> PanelWindow {
   let query = sh.query;
   let picked = cx.signal(0_usize);
   let show_all = cx.signal(false);
+  let app_menu: Signal<Option<LauncherMenu>> = cx.signal(None);
+  let edit_app: Signal<Option<DesktopEntry>> = cx.signal(None);
 
   // Every app the launcher can show.
   let all_apps = cx.memo(move || {
@@ -123,6 +162,8 @@ pub fn panel(cx: &Cx, output: &Output, open: Signal<bool>) -> PanelWindow {
       untrack(|| {
         query.set(String::new());
         show_all.set(false);
+        app_menu.set(None);
+        edit_app.set(None);
       });
     }
   });
@@ -146,7 +187,8 @@ pub fn panel(cx: &Cx, output: &Output, open: Signal<bool>) -> PanelWindow {
     move |cx, entry| {
       let entry_cx = cx.clone();
       let icon_id = entry.with_untracked(|e| e.id.clone());
-      let pin_id = icon_id.clone();
+      let menu_entry = entry.with_untracked(|e| e.clone());
+      let row_geom: Signal<Rect> = cx.signal(Rect::default());
       Button::new(
         Row::new()
           .align(Align::Center)
@@ -173,14 +215,14 @@ pub fn panel(cx: &Cx, output: &Output, open: Signal<bool>) -> PanelWindow {
               ),
           ),
       )
+      .geometry(row_geom)
       .style(move || Style::new().height(48.0).padding(0, 10).radius(8.0))
       .hover_style(move || Style::new().background(highlight_med()))
       .on_right_click(move |_| {
-        if config::pinned().iter().any(|id| id == &pin_id) {
-          config::unpin(&pin_id);
-        } else {
-          config::pin(&pin_id);
-        }
+        app_menu.set(Some(LauncherMenu {
+          entry: menu_entry.clone(),
+          anchor: row_geom.get_untracked(),
+        }));
       })
       .on_click(move |cx| {
         let e = entry.get_untracked();
@@ -202,7 +244,7 @@ pub fn panel(cx: &Cx, output: &Output, open: Signal<bool>) -> PanelWindow {
     |e: &DesktopEntry| e.id.clone(),
     move |cx, entry| {
       let entry_value = entry.with_untracked(|e| e.clone());
-      app_tile(cx, entry_value)
+      app_tile(cx, entry_value, app_menu)
     },
   );
   let grid_height = move || {
@@ -323,6 +365,194 @@ pub fn panel(cx: &Cx, output: &Output, open: Signal<bool>) -> PanelWindow {
         }),
     );
 
+  let pin_label = move || {
+    let Some(menu) = app_menu.get() else {
+      return "Pin".to_owned();
+    };
+    if config::pinned().iter().any(|id| id == &menu.entry.id) {
+      "Unpin".to_owned()
+    } else {
+      "Pin".to_owned()
+    }
+  };
+  let menu_backdrop = Button::new(Stack::new())
+    .visible(move || app_menu.get().is_some())
+    .style(move || {
+      let r = rect.get();
+      Style::new()
+        .left(0.0)
+        .top(0.0)
+        .width(r.width.max(0.0))
+        .height(r.height.max(0.0))
+        .z(30)
+    })
+    .on_right_click(move |_| app_menu.set(None))
+    .on_click(move |_| app_menu.set(None));
+  let app_context = Column::new()
+    .visible(move || app_menu.get().is_some())
+    .gap(2)
+    .style(move || {
+      let r = rect.get();
+      let Some(menu) = app_menu.get() else {
+        return Style::new().left(0.0).top(0.0).opacity(0.0).z(40);
+      };
+      let a = menu.anchor;
+      let left = (a.x - r.x + a.width - MENU_W)
+        .clamp(8.0, (r.width - MENU_W - 8.0).max(8.0));
+      let top = (a.y - r.y + a.height + 4.0)
+        .clamp(8.0, (r.height - MENU_H - 8.0).max(8.0));
+      Style::new()
+        .left(left)
+        .top(top)
+        .width(MENU_W)
+        .padding(5, 5)
+        .background(shell_bg())
+        .radius(10.0)
+        .border(1.0, border().with_alpha(0.55))
+        .color(text())
+        .font(sans(12.5))
+        .z(40)
+    })
+    .child(menu_row("Open", move |cx| {
+      if let Some(menu) = app_menu.get_untracked() {
+        state::launch_entry(cx, &menu.entry);
+        state::shell(cx).only(Panel::Launcher, false);
+      }
+    }))
+    .child(menu_row(pin_label, move |_cx| {
+      if let Some(menu) = app_menu.get_untracked() {
+        let id = menu.entry.id.clone();
+        if config::pinned().iter().any(|pinned| pinned == &id) {
+          config::unpin(&id);
+        } else {
+          config::pin(&id);
+        }
+      }
+      app_menu.set(None);
+    }))
+    .child(menu_row("Edit", move |_cx| {
+      if let Some(menu) = app_menu.get_untracked() {
+        app_menu.set(None);
+        edit_app.set(Some(menu.entry));
+      }
+    }))
+    .child(menu_row("Show in folder", move |cx| {
+      if let Some(menu) = app_menu.get_untracked() {
+        app_menu.set(None);
+        let cajonera = std::env::var_os("HOME")
+          .map(std::path::PathBuf::from)
+          .map(|home| home.join(".local/bin/cajonera"))
+          .unwrap_or_else(|| std::path::PathBuf::from("/home/miketeok/.local/bin/cajonera"));
+        let folder = menu
+          .entry
+          .path
+          .parent()
+          .unwrap_or(&menu.entry.path)
+          .to_string_lossy()
+          .into_owned();
+        cx.exec_detached(vec![cajonera.to_string_lossy().into_owned(), folder]);
+        state::shell(cx).only(Panel::Launcher, false);
+      }
+    }));
+
+  let edit_backdrop = Button::new(Stack::new())
+    .visible(move || edit_app.get().is_some())
+    .style(move || {
+      let r = rect.get();
+      Style::new()
+        .left(0.0)
+        .top(0.0)
+        .width(r.width.max(0.0))
+        .height(r.height.max(0.0))
+        .background(base().with_alpha(0.45))
+        .radius(18.0)
+        .z(50)
+    })
+    .on_click(move |_| edit_app.set(None));
+  let edit_icon_cx = cx.clone();
+  let edit_name = move || {
+    edit_app.with(|entry| entry.as_ref().map(|e| e.name.clone()).unwrap_or_default())
+  };
+  let edit_icon_value = move || {
+    edit_app.with(|entry| {
+      entry
+        .as_ref()
+        .map(|e| {
+          if e.icon.trim().is_empty() {
+            "(none)".to_owned()
+          } else {
+            e.icon.clone()
+          }
+        })
+        .unwrap_or_default()
+    })
+  };
+  let edit_command_value = move || {
+    edit_app.with(|entry| {
+      entry
+        .as_ref()
+        .map(|e| {
+          if e.exec.trim().is_empty() {
+            "(none)".to_owned()
+          } else {
+            e.exec.clone()
+          }
+        })
+        .unwrap_or_default()
+    })
+  };
+  let edit_modal = Column::new()
+    .visible(move || edit_app.get().is_some())
+    .gap(10)
+    .style(move || {
+      let r = rect.get();
+      Style::new()
+        .left(((r.width - EDIT_W) * 0.5).max(0.0))
+        .top(((r.height - EDIT_H) * 0.5).max(0.0))
+        .width(EDIT_W)
+        .height(EDIT_H)
+        .padding(16, 16)
+        .background(surface())
+        .radius(12.0)
+        .border(1.0, border().with_alpha(0.6))
+        .color(text())
+        .font(sans(13.0))
+        .z(60)
+    })
+    .child(
+      Row::new()
+        .align(Align::Center)
+        .gap(10)
+        .child(
+          Icon::new(move || {
+            if let Some(entry) = edit_app.get() {
+              app_icon(&edit_icon_cx, &entry.id, 28)
+            } else {
+              app_icon(&edit_icon_cx, "application-x-executable", 28)
+            }
+          })
+          .fallback("application-x-executable-symbolic")
+          .size(28),
+        )
+        .child(
+          Text::new(edit_name)
+            .elide(Elide::End)
+            .style(move || Style::new().font(medium(14.0)).color(text())),
+        ),
+    )
+    .child(info_field("Icon", edit_icon_value))
+    .child(info_field("Command", edit_command_value))
+    .child(Spacer::new())
+    .child(
+      Row::new().justify(Justify::End).child(
+        Button::new(Text::new("Close").style(move || Style::new().font(sans(12.5)).color(text())))
+          .style(move || Style::new().padding(5, 12).radius(6.0).background(highlight_med()))
+          .hover_style(move || Style::new().background(hover()))
+          .pressed_style(move || Style::new().scale(0.97))
+          .on_click(move |_| edit_app.set(None)),
+      ),
+    );
+
   let card = Column::new()
     .geometry(rect)
     .style(move || panel_style().shadow(SHADOW).width(WIDTH).padding(18, 18))
@@ -331,6 +561,12 @@ pub fn panel(cx: &Cx, output: &Output, open: Signal<bool>) -> PanelWindow {
     .child(pinned)
     .child(list)
     .child(footer);
+  let card_stack = Stack::new()
+    .child(card)
+    .child(menu_backdrop)
+    .child(app_context)
+    .child(edit_backdrop)
+    .child(edit_modal);
 
   panels::base(output)
     .anchors(Edge::Bottom | Edge::Left | Edge::Right)
@@ -364,7 +600,7 @@ pub fn panel(cx: &Cx, output: &Output, open: Signal<bool>) -> PanelWindow {
             .padding_left(panels::PAD_SIDE)
             .padding_right(panels::PAD_SIDE),
         )
-        .child(card),
+        .child(card_stack),
     )
     .on_key(move |cx, event| {
       let count = results.with(Vec::len);
