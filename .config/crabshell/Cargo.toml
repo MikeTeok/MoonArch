@@ -5,6 +5,6 @@ edition = "2024"
 publish = false
 
 [dependencies]
-crabshell = "1.4.0"
+crabshell = { version = "1.4.0", features = ["gpu"] }
 
 [workspace]

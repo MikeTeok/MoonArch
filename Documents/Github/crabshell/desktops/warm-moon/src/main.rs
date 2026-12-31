@@ -64,6 +64,9 @@ fn sync_opencode_theme(palette: &config::Palette) {
 
 fn main() {
   crabshell::run(|cx| {
+    // Draw the shell on the GPU (Vello/wgpu). The CPU rasteriser saturates
+    // one core during large translucent panel animations and drops frames.
+    cx.set_renderer(RenderBackend::Gpu);
     cx.add_font(include_bytes!("assets/fonts/NotoSans-Regular.ttf"));
     cx.add_font(include_bytes!("assets/fonts/NotoSans-Italic.ttf"));
     cx.add_font(include_bytes!("assets/fonts/NotoSans-Medium.ttf"));
