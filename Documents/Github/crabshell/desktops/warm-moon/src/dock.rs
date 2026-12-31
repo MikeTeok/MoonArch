@@ -680,7 +680,7 @@ fn build_card(
         let name = entry_value.name.clone();
         let entry_cx = cx.clone();
         let icon_id = id.clone();
-        let launch_id = id.clone();
+        let launch_entry = entry_value.clone();
         let ident = AppMatch::new(&entry_value);
         let menu_entry = entry_value.clone();
         let menu_ident = ident.clone();
@@ -928,7 +928,7 @@ fn build_card(
             .filter(|t| click_ident.matches(&t.app_id))
             .collect();
           if matching.is_empty() {
-            cx.desktop_entries().launch(&launch_id);
+            state::launch_entry(cx, &launch_entry);
             if bounce_ms > 0 {
               launched.set(true);
               bounce_timer.restart();

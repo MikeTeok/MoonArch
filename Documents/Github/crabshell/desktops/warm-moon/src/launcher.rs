@@ -15,10 +15,12 @@ fn desktop_icon(cx: &Cx, id: &str) -> IconSource {
 }
 
 /// A pinned app tile in the grid: icon over a centred elided name.
-fn app_tile(cx: &Cx, id: String, name: String) -> Button {
+fn app_tile(cx: &Cx, entry: DesktopEntry) -> Button {
+  let id = entry.id.clone();
+  let name = entry.name.clone();
   let icon_cx = cx.clone();
-  let launch_id = id.clone();
   let query_id = id.clone();
+  let launch_entry = entry;
   Button::new(
     Column::new()
       .align(Align::Center)
@@ -45,7 +47,7 @@ fn app_tile(cx: &Cx, id: String, name: String) -> Button {
   .hover_style(move || Style::new().background(highlight_med()))
   .pressed_style(move || Style::new().scale(0.96))
   .on_click(move |cx| {
-    cx.desktop_entries().launch(&launch_id);
+    state::launch_entry(cx, &launch_entry);
     state::shell(cx).only(Panel::Launcher, false);
   })
 }
@@ -87,7 +89,7 @@ pub fn panel(cx: &Cx, output: &Output, open: Signal<bool>) -> PanelWindow {
   // Launches the selected search result and closes the launcher.
   fn accept(cx: &Cx, results: Memo<Vec<DesktopEntry>>, picked: Signal<usize>, open: Signal<bool>) {
     if let Some(entry) = results.with_untracked(|r| r.get(picked.get_untracked()).cloned()) {
-      cx.desktop_entries().launch(&entry.id);
+      state::launch_entry(cx, &entry);
     }
     open.set(false);
   }
@@ -131,7 +133,7 @@ pub fn panel(cx: &Cx, output: &Output, open: Signal<bool>) -> PanelWindow {
       .hover_style(move || Style::new().background(highlight_med()))
       .on_click(move |cx| {
         let e = entry.get_untracked();
-        cx.desktop_entries().launch(&e.id);
+        state::launch_entry(cx, &e);
         sh.only(Panel::Launcher, false);
       })
     },
@@ -148,9 +150,8 @@ pub fn panel(cx: &Cx, output: &Output, open: Signal<bool>) -> PanelWindow {
     move || all_apps.get(),
     |e: &DesktopEntry| e.id.clone(),
     move |cx, entry| {
-      let id = entry.with_untracked(|e| e.id.clone());
-      let name = entry.with_untracked(|e| e.name.clone());
-      app_tile(cx, id, name)
+      let entry_value = entry.with_untracked(|e| e.clone());
+      app_tile(cx, entry_value)
     },
   );
   let pinned = Column::new()

@@ -5,6 +5,24 @@ use crabshell::prelude::*;
 /// Default wallpaper, overridden by whatever the Wallpaper setting saves.
 pub const DEFAULT_WALL: &str = "/home/miketeok/Pictures/pink-clouds.jpg";
 
+/// Launches a desktop application. Crabshell's XDG launcher sends
+/// `Terminal=true` entries through `xdg-terminal-exec`, which is not in this
+/// session's PATH, so run those commands in Rio directly instead.
+pub fn launch_entry(cx: &Cx, entry: &DesktopEntry) {
+  if entry.terminal && !entry.command.is_empty() {
+    let mut command = vec!["rio".to_owned()];
+    if let Some(dir) = &entry.working_dir {
+      command.push("--working-dir".to_owned());
+      command.push(dir.to_string_lossy().into_owned());
+    }
+    command.push("-e".to_owned());
+    command.extend(entry.command.iter().cloned());
+    cx.exec_detached(command);
+  } else {
+    cx.desktop_entries().launch(&entry.id);
+  }
+}
+
 /// Panels that open from the bar, dock, launcher or IPC, one at a time.
 #[derive(Clone, Copy)]
 pub enum Panel {
