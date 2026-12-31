@@ -222,7 +222,7 @@ pub fn sliding_region(
 /// Base settings for every panel window.
 pub fn base(output: &Output) -> PanelWindow {
   PanelWindow::new(output)
-    .layer(Layer::Overlay)
+    .layer(Layer::Top)
     .exclusive_zone(-1)
     .fit_content(true)
     .namespace("warm-moon-panel")

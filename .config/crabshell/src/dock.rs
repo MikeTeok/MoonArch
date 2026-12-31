@@ -417,7 +417,7 @@ pub fn dock(cx: &Cx, output: &Output) -> PanelWindow {
     .anchors(Edge::Bottom | Edge::Left | Edge::Right)
     .margins(Margins::new(0, 0, 0, 0))
     .height(win_h)
-    .layer(Layer::Top)
+    .layer(Layer::Overlay)
     .exclusive_zone(-1)
     .namespace("warm-moon-dock")
     .style(move || Style::new())

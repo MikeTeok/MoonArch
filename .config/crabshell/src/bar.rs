@@ -418,7 +418,7 @@ pub fn bar(cx: &Cx, output: &Output) -> PanelWindow {
         0
       }
     })
-    .layer(Layer::Top)
+    .layer(Layer::Overlay)
     .namespace("warm-moon-bar")
     .style(move || Style::new())
     .blur(blur)
