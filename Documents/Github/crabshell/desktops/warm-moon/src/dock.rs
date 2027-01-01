@@ -126,6 +126,7 @@ pub fn dock(cx: &Cx, output: &Output) -> PanelWindow {
   let rect = cx.signal(Rect::default());
   let sh = state::shell(cx);
   let launcher_open = sh.panel(Panel::Launcher);
+  let settings_open = sh.panel(Panel::Settings);
 
   // Dynamic geometry from the Dock settings. These closures are reactive, so
   // the window and its blur/mask follow live slider changes.
@@ -206,8 +207,11 @@ pub fn dock(cx: &Cx, output: &Output) -> PanelWindow {
   cx.effect(move || {
     // Keep the dock out while the launcher is on screen, even when the
     // focused app overlaps it or the launcher holds the pointer grab.
-    let want_hide =
-      overlaps.get() && !inside.get() && !launcher_open.get() && !drag_gesture.get();
+    let want_hide = overlaps.get()
+      && !inside.get()
+      && !launcher_open.get()
+      && !settings_open.get()
+      && !drag_gesture.get();
     if want_hide && shown.get_untracked() {
       shown.set(false);
     } else if !want_hide && !shown.get_untracked() {
