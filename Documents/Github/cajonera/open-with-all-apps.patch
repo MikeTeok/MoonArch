@@ -1,0 +1,67 @@
+diff --git a/crates/cajonera-core/src/desktop/entries.rs b/crates/cajonera-core/src/desktop/entries.rs
+index ca47386..3e21e04 100644
+--- a/crates/cajonera-core/src/desktop/entries.rs
++++ b/crates/cajonera-core/src/desktop/entries.rs
+@@ -247,7 +247,13 @@ impl DesktopApps {
+         self.handlers_for(mime).into_iter().next()
+     }
+ 
+-    /// Candidates for an "Open with" menu: default first, then the other handlers.
++    /// Candidates for an "Open with" menu: the default first, then the other
++    /// handlers, then every remaining visible installed application.
++    ///
++    /// Always offering the full list lets the user pick any app even when a
++    /// MIME type has no registered handler or its preferred app doesn't claim
++    /// the type (for example editing `application/x-desktop` files in an
++    /// editor that only declares `text/plain`).
+     pub fn open_with_candidates(&self, mime: &str) -> Vec<&AppEntry> {
+         let mut candidates: Vec<&AppEntry> = Vec::new();
+         if let Some(default) = self.default_for(mime) {
+@@ -258,6 +264,14 @@ impl DesktopApps {
+                 candidates.push(handler);
+             }
+         }
++        for entry in &self.entries {
++            if entry.visible
++                && entry.installed
++                && !candidates.iter().any(|existing| existing.id == entry.id)
++            {
++                candidates.push(entry);
++            }
++        }
+         candidates
+     }
+ 
+@@ -419,6 +433,32 @@ mod tests {
+         assert_eq!(ids, ["viewer.desktop", "editor.desktop"]);
+     }
+ 
++    #[test]
++    fn open_with_lists_every_visible_app_after_the_handlers() {
++        let path_env = std::env::var("PATH").unwrap_or_default();
++        let mut apps = apps_fixture();
++        apps.entries.push(app(
++            "archive.desktop",
++            &[("Name", "Archive"), ("MimeType", "application/zip;")],
++            &[],
++            &path_env,
++        ));
++
++        let ids: Vec<&str> = apps
++            .open_with_candidates("application/x-desktop")
++            .iter()
++            .map(|e| e.id.as_str())
++            .collect();
++        assert_eq!(ids, ["editor.desktop", "viewer.desktop", "archive.desktop"]);
++
++        let ids: Vec<&str> = apps
++            .open_with_candidates("text/plain")
++            .iter()
++            .map(|e| e.id.as_str())
++            .collect();
++        assert_eq!(ids, ["viewer.desktop", "editor.desktop", "archive.desktop"]);
++    }
++
+     #[test]
+     fn argv_expands_field_codes_and_keeps_quoting() {
+         let entry = entry_with(
