@@ -8,11 +8,11 @@ Cajonera, the login greeter, terminal, editor, and CLI.
 belongs at `~/.config/hypr/hyprland.lua`; `.local/share/themes/...` belongs under
 `~/.local/share/themes/...`; `Documents/Github/...` belongs under
 `~/Documents/Github/...`, and so on. The only non-home files are repo metadata:
-`README.md`, `restore.sh`, `.gitignore`, and `.git/`.
+`README.md`, `INSTALL.md`, `packages.txt`, `restore.sh`, `.gitignore`, and `.git/`.
 
-Snapshot date: **2026-12-29**
-Host: Arch Linux (`archmoon`), Hyprland 0.57.2, Crabshell 1.4.0, Rio 0.5.32, Gram 3.8.1,
-greetd 0.10.3, Cajonera `d85dc78` (`v0.7.1-13-gd85dc78`).
+Snapshot date: **2027-01-01**
+Host: Arch Linux (`archmoon`), Hyprland 0.57.2, Crabshell 1.4.0, Rio 0.6.0, Gram 3.8.1,
+greetd 0.10.3, Capturador fork `12ba07b`, Cajonera fork `5cb6d58` (v0.7.2 base).
 
 Build outputs, binaries, caches, browser data, tokens, and generated databases are
 intentionally excluded.
@@ -23,30 +23,29 @@ intentionally excluded.
 
 | Repo path | What it is |
 | --- | --- |
-| `.config/hypr/hyprland.lua` | Hyprland Lua config: Rosé Pine Moon colours, blur, borders, animations, hyprbars, autostart, workspace keybindings |
+| `.config/hypr/hyprland.lua` | Hyprland Lua config: Rosé Pine Moon palette, blur, borders, animations, hyprbars (optional plugin), autostart, workspace/F-key bindings, Capturador no-anim rule |
 | `.config/crabshell/` | Installed Warm Moon shell crate (`Cargo.toml`, `Cargo.lock`, `src/` incl. fonts) |
 | `Documents/Github/crabshell/desktops/warm-moon/` | Working repo copy of the Warm Moon crate (matches `.config/crabshell`) |
 | `.local/state/warm-moon/state.json` | Saved palette, opacity 60, icon theme, pins, bar/dock preferences, wallpaper |
-| `.local/share/applications/wallpaper-picker.desktop` | Wallpaper picker launcher |
+| `.local/bin/capturador-capture` | Executable helper for Hyprland F12/Print (region) and Shift+F12/Shift+Print (active window); invokes `capturador --background --capture[-window]` |
+| `.local/share/applications/` | Desktop entries restored by MoonArch: `cajonera.desktop`, `com.capturador.Capturador.desktop`, `rio.desktop`, `app.liten.Gram.desktop`, `zen.desktop`, `wallpaper-picker.desktop` |
+| `.local/share/icons/hicolor/` | Small custom icons (`moonarch-*`, `cajonera`, `capturador.svg`, `rio.png`, `gnome-terminal-warm.png`, `kitty-warm.svg`); MacTahoe icon theme itself is excluded |
 | `.local/share/themes/WarmMoon/gtk-3.0/gtk.css` | Generated GTK 3 file-picker theme snapshot |
-| `.config/gtk-3.0/settings.ini` | GTK 3 theme, font, dark preference, icon theme |
-| `.config/gtk-4.0/settings.ini` | GTK 4 font, dark preference, icon theme |
-| `.local/share/fonts/Rubik-VF.ttf` | Rubik variable font used by Warm Moon and GTK |
-| `.config/rio/config.toml`, `.config/rio/themes/` | Active Rio config and Rosé Pine themes |
+| `.config/gtk-3.0/settings.ini`, `.config/gtk-4.0/settings.ini` | GTK 3/4 theme, font, dark preference, icon theme |
+| `.local/share/fonts/Rubik-VF.ttf` | Rubik variable font used by Warm Moon and GTK (Iosevka fonts are external/large and not backed up) |
+| `.config/rio/config.toml`, `.config/rio/themes/` | Active Rio config (including Iosevka font settings) and Rosé Pine themes |
 | `.rio/themes/` | Older duplicate Rio theme copy present on the original machine (not active) |
 | `.config/gram/settings.jsonc` | Gram font sizes and Rosé Pine Moon transparency overrides |
-| `.config/opencode/cli.json` | OpenCode theme selection and UI settings |
-| `.config/opencode/themes/rosepine-transparent.json` | Custom transparent Rosé Pine theme |
-| `.config/cajonera/config.toml` | `theme = "warm_moon"`, `opacity = 60` |
-| `.local/share/applications/cajonera.desktop` | Installed desktop entry (absolute Exec path) |
-| `.local/share/icons/hicolor/` | Installed Cajonera PNG/SVG icons |
-| `Documents/Github/cajonera/` | Cajonera **overlay only**: all modified/new source files + `warm-moon.patch` |
-| `Documents/Github/capturador/` | Capturador **fork overlay only**: all modified/new source files + `warm-moon.patch` |
+| `.config/opencode/cli.json`, `.config/opencode/themes/rosepine-transparent.json` | OpenCode theme selection and custom transparent Rosé Pine theme |
+| `.config/cajonera/config.toml` | `theme = "warm_moon"`, `opacity = 60`, `show_hidden = true`, `session_restore = "home"`, Rio terminal |
+| `.local/share/Capturador/preferences.json` | Capturador user preferences (`language = en`, `theme = system`, `capture = f12`, etc.) |
+| `Documents/Github/cajonera/` | Cajonera fork **overlay only**: all files changed vs upstream v0.7.2 (`ece9c57..5cb6d58`) + `warm-moon.patch` (new `warm_moon.rs` excluded from patch, included in overlay) |
+| `Documents/Github/capturador/` | Capturador fork **overlay only**: all files changed vs upstream `5cbf06d` (`5cbf06d..12ba07b`) + `warm-moon.patch` (new `src/warm_moon.rs` excluded from patch, included in overlay) |
 | `Documents/Github/warm-moon-greeter/` | Complete greeter source, assets, installer, and `install/` configs |
 | `.config/fish/config.fish`, `.config/fish/themes/Rosé Pine Moon.theme` | Fish startup and palette |
 | `.config/oh-my-posh/easy-term.omp.json` | Rosé Pine Moon Oh My Posh prompt |
 | `.config/mimeapps.list` | Default apps (Zen browser for web) |
-| `.config/zen/w5ve9ds7.Default (release)/chrome/` | Zen CSS only: `userChrome.css`, `userContent.css` and non-newtab `includes/` (requires `toolkit.legacyUserProfileCustomizations.stylesheets = true`; profile data excluded) |
+| `.config/zen/w5ve9ds7.Default (release)/chrome/` | Zen CSS only: `userChrome.css`, `userContent.css`, non-newtab `includes/` (requires `toolkit.legacyUserProfileCustomizations.stylesheets = true`; profile data and Zen theme mods are excluded) |
 | `Pictures/pink-clouds.jpg` | Shared desktop, lock screen, and greeter wallpaper |
 
 ### Hyprland workspaces and keybindings
@@ -122,33 +121,33 @@ the original machine; both copies are byte-for-byte identical.
 
 ### Cajonera
 
-Upstream baseline: `https://github.com/javicordero/cajonera.git` at commit
-`d85dc789acb16721b0f1315db6eb6da41a6094c3` (`v0.7.1-13-gd85dc78`).
+Fork: `https://github.com/MikeTeok/cajonera` (proper public fork of
+`https://github.com/javicordero/cajonera`, default branch `main`, `origin` = fork,
+`upstream` = upstream). Current commit `5cb6d58` is based on upstream **v0.7.2**
+(`ece9c57`).
 
-`Documents/Github/cajonera/` is not a full Cajonera checkout. It contains only the files
-we changed/added at their real paths plus `warm-moon.patch` (tracked-file diff):
+`Documents/Github/cajonera/` is a sparse **overlay** (not a full checkout): all 26
+files changed/added in `ece9c57..5cb6d58` at their real paths plus `warm-moon.patch`
+(tracked-file diff excluding the new `crates/cajonera/src/warm_moon.rs`, which is
+included in the overlay). The installed binary at `~/.local/bin/cajonera` was rebuilt
+from `5cb6d58` (not backed up); restart a running Cajonera to load it.
 
-- `crates/cajonera-core/src/config/schema.rs` and `crates/cajonera/src/...`
-- `crates/cajonera/src/warm_moon.rs` (new file; excluded from `warm-moon.patch`)
-- `locales/*.json` and `docs/*.md`
-
-The `warm_moon` appearance theme reads
-`~/.local/state/warm-moon/state.json` (`warm-moon preferences.palette` and
-`warm-moon preferences.opacity`) and polls it so palette and background-opacity edits
-in Warm Moon Settings reach Cajonera live. Warm Moon's eleven roles are mapped to
-Cajonera's semantic tokens; its opacity is clamped to Cajonera's 40–100 range and
-mirrored read-only in Cajonera's Settings, with config `opacity` as fallback when the
-state file has no number. `.config/cajonera/config.toml` selects
-`theme = "warm_moon"`, `opacity = 60`, and
-`navigation.terminal = "rio --working-dir %d"` (Cajonera's auto-detection doesn't
-include Rio and this build's Settings window doesn't expose the terminal field).
-The active tab and its curved feet stay solid (`p.bg`) even when window opacity is
-below 100, so the overlapping tab shapes don't stack translucent alpha. Tab
-activation uses Rune's instant changes and `Spring::NONE`, so the rounded body,
-square-bottom mask and feet swap together instead of springing or fading as separate
-shapes. The menu surface suppresses Rune's default focus ring because individual menu
-rows draw their own focus; this keeps a sharp blue ring from showing through the
-transparent corners of native popup menus.
+Fork changes:
+- **Warm Moon theme:** adds `warm_moon` to `appearance.theme`; reads the eleven-colour
+  palette from `~/.local/state/warm-moon/state.json` and updates live when Warm Moon
+  Settings changes it (Rosé Pine Moon fallback). Named `Warm Moon` in every locale.
+- **Shared opacity:** reads Warm Moon's `preferences.opacity`, clamped to Cajonera's
+  40–100 range, and mirrors it read-only in Settings; config `opacity = 60` is the
+  fallback. Active tab and curved feet stay solid `p.bg` while the window is
+  translucent; tabs switch instantly (no spring/fade between separate shapes); popup
+  menus remove the blue focus ring behind transparent corners.
+- **Config:** `.config/cajonera/config.toml` uses `theme = "warm_moon"`,
+  `opacity = 60`, `show_hidden = true`, `session_restore = "home"`, and
+  `navigation.terminal = "rio --working-dir %d"`. The desktop entry uses custom
+  `Icon=moonarch-cajonera`; its PNG/SVG icons are backed up. `session_restore = "home"`
+  is config-file only (not in Settings UI) and opens a fresh Home tab on launch while
+  restoring window geometry/sidebar; delete `~/.local/state/cajonera/session.toml` for
+  a full state reset (state is not backed up).
 
 ### Capturador
 
@@ -157,9 +156,17 @@ Fork: `https://github.com/MikeTeok/capturador` (proper fork of
 `upstream` = upstream). The fork adds Warm Moon synchronization and English UI fixes on
 top of upstream commit `5cbf06d`, in commits `7775119`, `481da6b`, `acc2ca6`, `415c2d9`, `ac88f70`, `cb7840d`, `43ad6ba`, `5c10d01` and `12ba07b`.
 
-`Documents/Github/capturador/` is not a full checkout; it contains only the files
-changed/added at their real paths plus `warm-moon.patch` (tracked-file diff; the new
-`src/warm_moon.rs` is included in the overlay and excluded from the patch).
+The current fork HEAD is `12ba07b` (pushed to `origin/main`). The installed release
+binary at `~/.local/bin/capturador` is built from it (not backed up), alongside the
+backed-up helper `~/.local/bin/capturador-capture`, the desktop entry
+`com.capturador.Capturador.desktop`, its icon, and
+`.local/share/Capturador/preferences.json`.
+
+`Documents/Github/capturador/` is a sparse **overlay** (not a full checkout): all files
+changed/added in `5cbf06d..12ba07b` at their real paths plus `warm-moon.patch`
+(tracked-file diff; the new `src/warm_moon.rs` is included in the overlay and excluded
+from the patch; the vendored `vendor/desktop-region/src/lib.rs` dim-selector change is
+part of the fork).
 
 The **System** theme (the default; stable code `system`) now follows the live Warm
 Moon palette and shared `opacity` from `warm-moon preferences` in
@@ -183,7 +190,8 @@ Hyprland's `GlobalShortcuts` portal ignores the trigger sent by apps, so
 `Ctrl+Shift+S` → `save-batch` use explicit `hl.dsp.global` portal-id binds. `F12` and
 `Print` both run the backed-up `~/.local/bin/capturador-capture` helper for region
 capture, while `Shift+F12` and `Shift+Print` run it with `window` for active-window
-capture (`--capture-window`, `5c10d01`). Some desktop keyboards emit Print Screen for
+capture (`--capture-window`, `5c10d01`). The region overlay dims the whole screen and
+keeps the dragged selection clear with a border (`12ba07b`). Some desktop keyboards emit Print Screen for
 the F12 key (the user's F12 key arrives as xkb keycode 107/`KEY_SYSRQ`), hence both
 keys are bound. The helper invokes `~/.local/bin/capturador --background --capture` or
 `--capture-window`: if Capturador is already running, Rune forwards the arguments
@@ -209,125 +217,69 @@ process started before this build must be restarted to pick it up.
 
 ---
 
-## Restore
+## Install / restore
 
-> `restore.sh` merges the backed-up trees into `$HOME` and overwrites files with the same
-> paths. It does not delete unrelated files, use `sudo`, build binaries, or replace
-> tokens. Commit or back up anything you want to keep first.
+The full dependency list and step-by-step guide for rebuilding the whole desktop are
+in **[INSTALL.md](INSTALL.md)**. An exact snapshot of explicit Arch packages is in
+[`packages.txt`](packages.txt).
 
-### 1. Install prerequisites
+Quick outline:
 
-Approximate package/tool set used by the setup:
+1. Install the Arch packages, AUR apps (`zen-browser-bin`, `oh-my-posh-bin`), MacTahoe
+   icons, Iosevka fonts, and Rust/Crabshell from `INSTALL.md` §1.
+2. Run `./restore.sh` from this repository to merge `.config/`, `.local/`, `.rio/`,
+   `Pictures/`, and the backed-up `Documents/Github/` sources into `$HOME`, rewriting
+   `/home/miketeok/` paths for the current user and refreshing font/desktop/GTK caches.
+3. Build/install the pushed forks (see `INSTALL.md` §3):
+   - Capturador: clone `https://github.com/MikeTeok/capturador` (`12ba07b`), run
+     `cargo build --release`, install to `~/.local/bin/capturador`.
+   - Cajonera: clone `https://github.com/MikeTeok/cajonera` (`5cb6d58`), run
+     `cargo build --release --locked -p cajonera`, then
+     `./packaging/install.sh --no-default-file-manager` (or `--default-file-manager`).
+4. Install the greeter with
+   `bash Documents/Github/warm-moon-greeter/install.sh` (asks for sudo; keep tty2).
+5. Enable Zen CSS (`toolkit.legacyUserProfileCustomizations.stylesheets = true`), restart
+   the session/GTK apps, and verify with the commands in `INSTALL.md` §4.
 
-```bash
-sudo pacman -S --needed hyprland rio gram greetd sway fish gtk3 \
-  xdg-desktop-portal xdg-desktop-portal-hyprland hyprpolkitagent fontconfig
-```
-
-Install separately if missing (some are AUR packages on Arch):
-
-- **Oh My Posh / Zen browser:** `oh-my-posh-bin` and `zen-browser-bin` (e.g. via
-  `paru -S oh-my-posh-bin zen-browser-bin`), or install them upstream.
-- **MacTahoe icon theme:** `cd ~/Documents/Github/MacTahoe-icon-theme && ./install.sh`
-  (the upstream checkout installs `MacTahoe`, `MacTahoe-light`, and `MacTahoe-dark`; this
-  backup selects `MacTahoe-dark`).
-- **Crabshell 1.4.0:** `cargo install crabshell --version 1.4.0` (binary expected at
-  `~/.cargo/bin/crabshell`).
-- **Cajonera:** build from source as shown below.
-- **OpenCode:** install it from your preferred upstream method; only its config/theme
-  are backed up here.
-- **Oh My Posh** also needs Nerd Font glyphs in the terminal font for the prompt.
-
-### 2. Merge the home-mirrored files into `$HOME`
-
-```bash
-cd ~/Documents/Github/MoonArch
-./restore.sh
-```
-
-This copies `.config/`, `.local/`, `.rio/`, `Pictures/`, and the three backed-up
-`Documents/Github/` folders (`warm-moon-greeter`, `crabshell/desktops/warm-moon`,
-`cajonera` overlay) into their matching locations under `$HOME`, refreshes the font
-cache, sets GTK/icon gsettings when available, and updates the desktop database. It
-never copies `README.md`, `restore.sh`, `.gitignore`, or `.git/`.
-
-### 3. Finish the pieces that need building or root
-
-**Cajonera** (user-level build/install; upstream installer may use `sudo` for system
-paths depending on flags — check its output):
-
-```bash
-git clone https://github.com/javicordero/cajonera.git ~/Documents/Github/cajonera
-cd ~/Documents/Github/cajonera
-git checkout d85dc789acb16721b0f1315db6eb6da41a6094c3
-git apply ~/Documents/Github/MoonArch/Documents/Github/cajonera/warm-moon.patch
-cp -a ~/Documents/Github/MoonArch/Documents/Github/cajonera/. .
-./packaging/install.sh
-```
-
-Then re-run `./restore.sh` from MoonArch (or copy `.config/cajonera/config.toml`,
-`.local/share/applications/cajonera.desktop`, and the hicolor icons) if the upstream
-installer overwrote the desktop entry or config. The desktop entry contains
-`/home/miketeok/.local/bin/cajonera`; `restore.sh` rewrites `/home/miketeok/` to your
-`$HOME`, so adjust further if your install location differs.
-
-**Warm Moon greeter** (asks for `sudo`; keep tty2 available as a fallback):
-
-```bash
-bash ~/Documents/Github/MoonArch/Documents/Github/warm-moon-greeter/install.sh
-```
-
-It builds the release binary, installs `/usr/local/bin/warm-moon-greeter` and
-`/usr/local/bin/warm-moon-greeter-session`, writes `/etc/greetd/config.toml` and
-`/etc/greetd/sway-config` from `install/`, runs `crabshell setup lock` and
-`crabshell setup greeter`, and enables `greetd.service`. Those two `/etc/greetd` files
-and the session wrapper are not under `$HOME`, so their source copies live in
-`Documents/Github/warm-moon-greeter/install/` and are installed by `install.sh`.
-
-**Warm Moon shell:** Hyprland's `hyprland.start` hook launches
-`~/.cargo/bin/crabshell run`; Crabshell builds and runs `~/.config/crabshell` (Warm Moon)
-and reloads it when source changes. On a fresh install, log into a TTY and run
-`~/.cargo/bin/crabshell run` or start Hyprland after placing the files.
-
-**Restore manually instead of using `restore.sh`:**
-
-```bash
-cd ~/Documents/Github/MoonArch
-cp -a .config .local .rio Pictures ~/
-mkdir -p ~/Documents/Github/crabshell/desktops ~/Documents/Github/cajonera
-cp -a Documents/Github/warm-moon-greeter ~/Documents/Github/
-cp -a Documents/Github/crabshell/desktops/warm-moon ~/Documents/Github/crabshell/desktops/
-cp -a Documents/Github/cajonera/. ~/Documents/Github/cajonera/
-```
-
-**Shell:** set Fish as login shell if desired (`chsh -s /usr/bin/fish`), install the Nerd
-Font used in Rio if needed, and restart the session/apps. Run `hyprctl reload` (or log
-out and back in) after restoring `hyprland.lua`. Existing GTK apps (including browsers)
-must be restarted to reload the regenerated WarmMoon theme. `state.json` contains
-`/home/miketeok/...` absolute paths; `restore.sh` rewrites them to your `$HOME`.
-
----
+`restore.sh` never uses sudo, builds nothing, and does not copy `.git/`, `README.md`,
+`INSTALL.md`, `packages.txt`, or `restore.sh` itself.
 
 ## Intentionally not backed up
 
+- Compiled binaries (`~/.local/bin/capturador`, `~/.local/bin/cajonera`,
+  `~/.cargo/bin/crabshell`, greeter binaries) and all `target/` build directories.
+  Build/install instructions are in `INSTALL.md`; fork sources are on GitHub.
 - `.config/opencode/service.json` (contains a service password/token) and OpenCode
   runtime data under `.local/share/opencode`, `.local/state/opencode`, `.opencode/bin/`.
 - Gram databases, logs, downloaded language servers, and extensions under
-  `.local/share/gram`; only `.config/gram/settings.jsonc` is custom.
-- Cajonera/greeter compiled binaries (`~/.local/bin/cajonera`) and `target/` build
-  directories (source and installer are included).
-- Browser profiles/caches (Zen), shell history, dconf/pulse cookies, and other
-  machine-local state. Only the Zen CSS (`userChrome.css`, `userContent.css` + `includes/`) is
-  backed up; enable `toolkit.legacyUserProfileCustomizations.stylesheets` in `about:config`
-  and restart Zen after restoring.
-- MacTahoe icon theme files under `.local/share/icons/MacTahoe*` (install from upstream).
-- System-owned package files and `/etc/pam.d/*`.
+  `.local/share/gram`; only `.config/gram/settings.jsonc` is backed up.
+- Capturador history/clipboard/cache data under `~/.local/share/Capturador/History` and
+  `~/.local/share/Capturador/Clipboard` (preferences are backed up).
+- Cajonera machine state under `~/.local/state/cajonera` (session, journal, recents,
+  bookmarks) and its compiled binary; source is on GitHub and sparse overlay/patch is
+  backed up.
+- Greeter compiled binaries and installed system files under `/usr/local/bin` and
+  `/etc/greetd` (source copies and installer live in `Documents/Github/warm-moon-greeter/`).
+- External themes/fonts: MacTahoe icons under `.local/share/icons/MacTahoe*`, Iosevka
+  Comfy/Iosevka Nerd Font TTFs, and system Noto CJK packages (only `Rubik-VF.ttf` is
+  backed up).
+- Browser profiles, caches, cookies, and Zen theme mods under `~/.config/zen`; only the
+  custom CSS (`userChrome.css`, `userContent.css` + non-newtab `includes/`) is backed up.
+  Enable `toolkit.legacyUserProfileCustomizations.stylesheets = true` in `about:config`.
+- Shell history, dconf/pulse cookies, and other machine-local runtime state. System
+  packages and `/etc/pam.d/*` are managed by packages, not this repo.
 
 ## Upstream references
 
+- Hyprland: <https://github.com/hyprwm/Hyprland> (0.57.2 Lua config)
 - Crabshell: <https://github.com/w0x7y/crabshell> (Warm Moon crate uses `crabshell 1.4.0`)
-- Cajonera: <https://github.com/javicordero/cajonera> (`d85dc78`)
+- Capturador fork: <https://github.com/MikeTeok/capturador>; upstream:
+  <https://github.com/javicordero/capturador>
+- Cajonera fork: <https://github.com/MikeTeok/cajonera>; upstream:
+  <https://github.com/javicordero/cajonera>
 - MacTahoe icons: <https://github.com/vinceliuice/MacTahoe-icon-theme>
+- Hyprland keybind manager: <https://github.com/tidynest/hypr-keybind-manager>
 - Rosé Pine Rio themes: <https://github.com/rose-pine/rio-terminal>
 - Rio terminal: <https://github.com/raphamorim/rio>
 - Gram editor: <https://gram-editor.com>
+- Oh My Posh: <https://ohmyposh.dev>

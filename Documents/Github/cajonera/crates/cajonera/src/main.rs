@@ -14,6 +14,7 @@ mod drawer;
 mod files_drag;
 mod folder_highlights;
 mod folder_sizes;
+mod folder_views;
 mod i18n;
 mod poll;
 mod preview;
@@ -71,6 +72,10 @@ fn main() {
             static PRINTED: std::sync::atomic::AtomicBool =
                 std::sync::atomic::AtomicBool::new(false);
             if !PRINTED.swap(true, std::sync::atomic::Ordering::Relaxed) {
+                #[cfg(target_os = "macos")]
+                if std::env::var_os("CAJONERA_LAUNCH_MARKS").is_some() {
+                    eprintln!("cajonera-first-frame");
+                }
                 report_launch_marks();
             }
         })
@@ -107,6 +112,7 @@ fn main() {
             if let Some(mut core) = state.core.take() {
                 core.shutdown();
             }
+            state.folder_views.finish();
             rune_updater::on_quit();
         })
         .on_ready(move |window| {

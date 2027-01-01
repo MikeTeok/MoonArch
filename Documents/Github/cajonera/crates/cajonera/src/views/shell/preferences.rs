@@ -11,6 +11,202 @@ use cajonera_core::config::{
 };
 use rune::{Phase, Pixels, SurfaceFit};
 
+/// State and background task for the system association controls.
+#[derive(Default)]
+pub struct DefaultFileManagerUi {
+    current: Option<bool>,
+    confirming: bool,
+    message: Option<(bool, String)>,
+    job: Option<rune::task::Reply<(DefaultFmAction, Result<bool, String>)>>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum DefaultFmAction {
+    Query,
+    Set,
+    Restore,
+}
+
+fn start_default_fm(s: &mut AppState, action: DefaultFmAction) {
+    if s.default_file_manager.job.is_some() {
+        return;
+    }
+    s.default_file_manager.confirming = false;
+    s.default_file_manager.message = None;
+    let worker = move || {
+        use cajonera_core::desktop::default_file_manager as fm;
+        let result = (|| {
+            match action {
+                DefaultFmAction::Query => {}
+                DefaultFmAction::Set => fm::set_default()?,
+                DefaultFmAction::Restore => fm::restore()?,
+            }
+            let current = fm::is_default()?;
+            if (action == DefaultFmAction::Set && !current)
+                || (action == DefaultFmAction::Restore && current)
+            {
+                return Err(std::io::Error::other(
+                    "the system association did not change",
+                ));
+            }
+            Ok(current)
+        })()
+        .map_err(|e: std::io::Error| e.to_string());
+        (action, result)
+    };
+    match rune::task::spawn_reply("default-file-manager", s.wake.clone(), worker) {
+        Ok(job) => s.default_file_manager.job = Some(job),
+        Err(error) => s.default_file_manager.message = Some((false, error.to_string())),
+    }
+}
+
+pub fn settle_default_file_manager(s: &mut AppState) -> bool {
+    let Some(result) = s
+        .default_file_manager
+        .job
+        .as_mut()
+        .and_then(|job| job.take())
+    else {
+        return false;
+    };
+    s.default_file_manager.job = None;
+    match result {
+        Ok((action, Ok(current))) => {
+            s.default_file_manager.current = Some(current);
+            // Setting it is already reflected by the active status line.
+            if action == DefaultFmAction::Restore {
+                s.default_file_manager.message = Some((true, t("integration.default_fm_restored")));
+            }
+        }
+        Ok((action, Err(error))) => {
+            s.default_file_manager.current = None;
+            let key = if action == DefaultFmAction::Restore {
+                "integration.default_fm_restore_failed"
+            } else {
+                "integration.default_fm_failed"
+            };
+            s.default_file_manager.message = Some((false, t_args(key, &[("error", error)])));
+        }
+        Err(error) => {
+            s.default_file_manager.current = None;
+            s.default_file_manager.message = Some((false, error.to_string()));
+        }
+    }
+    true
+}
+
+fn default_fm_group(look: rune_settings::Look, state: &DefaultFileManagerUi) -> El {
+    let mut group = look
+        .group(&t("settings.system_integration"))
+        .key("preferences/system-integration")
+        .py(4.);
+    let status = match (state.job.is_some(), state.current) {
+        (true, _) => t("common.loading"),
+        (false, Some(true)) => t("settings.default_fm_active"),
+        (false, Some(false)) => t("settings.default_fm_inactive"),
+        _ => t("settings.default_fm_unknown"),
+    };
+    let line = |key: &'static str, child: El| {
+        rune_settings::field()
+            .key(key)
+            .py(4.)
+            .child(child.min_w(0.).grow(1.))
+    };
+    let actions = |key: &'static str, child: El| {
+        rune_settings::field()
+            .key(key)
+            .py(4.)
+            .justify_end()
+            .child(child)
+    };
+    group = group.child(line(
+        "default-fm/status-row",
+        txt(status, TYPE_BODY, look.text)
+            .key("default-fm/status")
+            .wrap(),
+    ));
+    if let Some((_, message)) = &state.message {
+        group = group.child(line(
+            "default-fm/message-row",
+            txt(message.clone(), TYPE_SMALL, look.muted)
+                .key("default-fm/message")
+                .wrap(),
+        ));
+    }
+    #[cfg(target_os = "linux")]
+    if std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|v| v.to_ascii_lowercase().contains("kde")) {
+        group = group.child(line(
+            "default-fm/kde-row",
+            txt(t("settings.default_fm_kde"), TYPE_SMALL, look.muted)
+                .key("default-fm/kde")
+                .wrap(),
+        ));
+    }
+    if state.job.is_none() {
+        if let Some(current) = state.current {
+            let label = t(if current {
+                "settings.default_fm_restore"
+            } else {
+                "settings.default_file_manager"
+            });
+            if state.confirming {
+                let question = if current {
+                    "settings.default_fm_restore_confirm"
+                } else {
+                    "settings.default_file_manager_confirm"
+                };
+                group = group.child(line(
+                    "default-fm/confirm-row",
+                    txt(t(question), TYPE_BODY, look.text)
+                        .key("default-fm/confirm")
+                        .wrap(),
+                ));
+                group = group.child(actions(
+                    "default-fm/confirm-actions",
+                    row()
+                        .gap(8.0)
+                        .child(
+                            look.button(&t("common.cancel"), false)
+                                .key("default-fm/cancel")
+                                .on_press(|s: &mut AppState| {
+                                    s.default_file_manager.confirming = false
+                                }),
+                        )
+                        .child(
+                            look.button(&t("common.ok"), true)
+                                .key("default-fm/accept")
+                                .on_press(move |s: &mut AppState| {
+                                    start_default_fm(
+                                        s,
+                                        if current {
+                                            DefaultFmAction::Restore
+                                        } else {
+                                            DefaultFmAction::Set
+                                        },
+                                    )
+                                }),
+                        ),
+                ));
+            } else {
+                group = group.child(actions(
+                    "default-fm/action-row",
+                    look.button(&label, false)
+                        .key("default-fm/action")
+                        .on_press(|s: &mut AppState| s.default_file_manager.confirming = true),
+                ));
+            }
+        } else {
+            group = group.child(actions(
+                "default-fm/retry-row",
+                look.button(&t("settings.default_fm_retry"), false)
+                    .key("default-fm/retry")
+                    .on_press(|s: &mut AppState| start_default_fm(s, DefaultFmAction::Query)),
+            ));
+        }
+    }
+    group
+}
+
 /// Active tab inside the Settings window.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum SettingsTab {
@@ -130,6 +326,7 @@ fn wheel_point_for_color(color: theme::Color, size: f32) -> (f32, f32) {
 }
 
 pub fn open(s: &mut AppState, settings: bool) {
+    s.folder_views.confirm_clear = false;
     let panel = if !settings {
         Panel::Shortcuts
     } else if s.saving.is_some() {
@@ -159,6 +356,9 @@ pub fn open(s: &mut AppState, settings: bool) {
         }
     };
     s.shell.overlays.preferences = Some(panel);
+    if settings {
+        start_default_fm(s, DefaultFmAction::Query);
+    }
 }
 
 fn save(s: &mut AppState, tx: &mut Tx) {
@@ -295,6 +495,7 @@ fn pick_backdrop_image(s: &mut AppState, tx: &mut Tx) {
 
 pub fn switch_tab(s: &mut AppState, next: SettingsTab) {
     s.shell.overlays.window.choice.close();
+    s.folder_views.confirm_clear = false;
     if let Some(Panel::Settings { tab, .. }) = &mut s.shell.overlays.preferences {
         *tab = next;
     }
@@ -331,6 +532,46 @@ pub fn launch(s: &mut AppState, tx: &mut Tx, settings: bool) {
     }
 }
 
+/// How many folders keep a view of their own, and the button that forgets them all. It acts
+/// at once, so it asks for a second press instead of waiting for Save.
+fn folder_views_row(s: &AppState, look: rune_settings::Look) -> El {
+    let title = t("settings.folder_views");
+    let count = s.folder_views.library.len();
+    let count_label = i18n::plural("settings.folder_views.count", count as u64);
+    let confirm = s.folder_views.confirm_clear;
+    let label = t(if confirm {
+        "settings.folder_views.confirm"
+    } else {
+        "settings.folder_views.clear"
+    });
+    let mut clear = look
+        .button(&label, false)
+        .key("settings.folder_views.clear")
+        .h(26.0)
+        .label(format!("{title}: {label}"))
+        .on_press(|s: &mut AppState| {
+            if s.folder_views.confirm_clear {
+                crate::folder_views::clear(s);
+            } else {
+                s.folder_views.confirm_clear = true;
+            }
+        });
+    if count == 0 {
+        clear = clear
+            .disabled(true)
+            .focusable(false)
+            .opacity(theme::OPACITY_MUTED);
+    }
+    look.row(
+        &title,
+        row()
+            .gap(10.0)
+            .center_y()
+            .child(txt(count_label, TYPE_SMALL, look.muted))
+            .child(clear),
+    )
+}
+
 fn shortcuts_group(look: rune_settings::Look, title: &str) -> El {
     let mut body = look.group(title).key("preferences/shortcuts").py(4.);
     for (key, chord) in [
@@ -361,6 +602,7 @@ fn shortcuts_group(look: rune_settings::Look, title: &str) -> El {
         ("ops.trash", "Del"),
         ("ops.delete", "Shift+Del"),
         ("view.show_hidden", "Ctrl+H"),
+        ("folder_view.menu", "Ctrl+Shift+S"),
     ] {
         body = body.child(rune_settings::shortcut(
             txt(t(key), TYPE_BODY, look.text),
@@ -877,12 +1119,18 @@ pub(super) fn view(s: &AppState, a: theme::Appearance) -> El {
                         theme_index(c.appearance.theme),
                         pick_theme_choice,
                     );
-                    look.group(&section_title)
+                    let general = look
+                        .group(&section_title)
                         .key("preferences/general")
                         .py(4.)
                         .child(look.row(&lang_label, lang_select))
                         .child(rune_settings::divider(look.border))
-                        .child(look.row(&theme_title, theme_select))
+                        .child(look.row(&theme_title, theme_select));
+                    col()
+                        .w_full()
+                        .gap(14.)
+                        .child(general)
+                        .child(default_fm_group(look, &s.default_file_manager))
                 }
                 SettingsTab::Colors => {
                     let theme_title = t("settings.theme");
@@ -1234,6 +1482,8 @@ pub(super) fn view(s: &AppState, a: theme::Appearance) -> El {
                             c.search.recursive_default,
                             |c| c.search.recursive_default = !c.search.recursive_default,
                         ))
+                        .child(rune_settings::divider(look.border))
+                        .child(folder_views_row(s, look))
                 }
                 SettingsTab::Shortcuts => shortcuts_group(look, &section_title),
                 SettingsTab::Updates => updates_group(
@@ -1442,6 +1692,47 @@ mod tests {
         rt.update(|_, tx| tx.focus("settings-updates/restart", true));
         let _ = rt.frame(0.0);
         assert_eq!(rt.presented_focus_key(), Some("settings-updates/restart"));
+    }
+
+    #[test]
+    fn default_file_manager_requires_confirmation_before_showing_accept() {
+        let size = (580., 420.);
+        let mut rt = rune::App::new(rune::AppSpec::new(
+            "Cajonera",
+            size,
+            || {
+                let mut s = AppState::default();
+                s.default_file_manager.current = Some(false);
+                s
+            },
+            |s, _| {
+                let look = rune_settings::Look {
+                    family: rune::Family::Sans,
+                    background: rune::Color::BLACK,
+                    surface: rune::Color::BLACK,
+                    text: rune::Color::WHITE,
+                    muted: rune::Color::WHITE,
+                    accent: rune::Color::WHITE,
+                    border: rune::Color::WHITE,
+                };
+                default_fm_group(look, &s.default_file_manager)
+            },
+        ))
+        .headless_runtime(size, Env::new(true, 1.));
+        let _ = rt.frame(0.0);
+        assert!(rt.find("default-fm/action").is_some());
+        assert!(rt.find("default-fm/accept").is_none());
+        rt.update(|s, _| s.default_file_manager.confirming = true);
+        let _ = rt.frame(0.0);
+        assert!(rt.find("default-fm/confirm").is_some());
+        assert!(rt.find("default-fm/accept").is_some());
+        rt.update(|s, _| {
+            s.default_file_manager.current = Some(true);
+            s.default_file_manager.confirming = false;
+        });
+        let _ = rt.frame(0.0);
+        assert!(rt.find("default-fm/action").is_some());
+        assert!(rt.find("default-fm/accept").is_none());
     }
 
     #[test]

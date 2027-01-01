@@ -6,7 +6,7 @@ folder_sizes = "smart"
 folders_first = true
 icon_size = 48
 opacity = 60
-show_hidden = false
+show_hidden = true
 theme = "warm_moon"
 
 [favorites]

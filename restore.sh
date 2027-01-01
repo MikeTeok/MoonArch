@@ -23,17 +23,18 @@ copy_tree Pictures
 copy_tree Documents/Github/warm-moon-greeter
 copy_tree Documents/Github/crabshell
 copy_tree Documents/Github/cajonera
+copy_tree Documents/Github/capturador
 
 # Keep the backed-up desktop entries/state usable under a different username.
-if [ -f "$HOME/.local/share/applications/cajonera.desktop" ]; then
-  sed -i "s#/home/miketeok/#${HOME}/#g" "$HOME/.local/share/applications/cajonera.desktop"
-fi
-if [ -f "$HOME/.local/share/applications/com.capturador.Capturador.desktop" ]; then
-  sed -i "s#/home/miketeok/#${HOME}/#g" "$HOME/.local/share/applications/com.capturador.Capturador.desktop"
-fi
-if [ -f "$HOME/.local/state/warm-moon/state.json" ]; then
-  sed -i "s#/home/miketeok/#${HOME}/#g" "$HOME/.local/state/warm-moon/state.json"
-fi
+for desktop in "$HOME"/.local/share/applications/*.desktop; do
+  [ -f "$desktop" ] && sed -i "s#/home/miketeok/#${HOME}/#g" "$desktop"
+done
+for file in \
+  "$HOME/.config/hypr/hyprland.lua" \
+  "$HOME/.config/cajonera/config.toml" \
+  "$HOME/.local/state/warm-moon/state.json"; do
+  [ -f "$file" ] && sed -i "s#/home/miketeok/#${HOME}/#g" "$file"
+done
 
 # Match the original private permissions and refresh desktop/font caches.
 [ -f "$HOME/.config/mimeapps.list" ] && chmod 600 "$HOME/.config/mimeapps.list"
@@ -58,13 +59,15 @@ cat <<'EOF'
 
 User-level restore complete.
 
-Still do these separately:
-  1. MacTahoe icons: (cd ~/Documents/Github/MacTahoe-icon-theme && ./install.sh)
+Still do these separately (full guide: INSTALL.md):
+  1. MacTahoe icons and Iosevka fonts (external; see INSTALL.md).
   2. Crabshell 1.4.0: cargo install crabshell --version 1.4.0
-  3. Cajonera: clone upstream at d85dc78, apply
-     Documents/Github/cajonera/warm-moon.patch, copy
-     Documents/Github/cajonera/ over it, then run packaging/install.sh.
+  3. Build/install the GitHub forks into ~/.local/bin:
+       Capturador: https://github.com/MikeTeok/capturador (12ba07b)
+       Cajonera:   https://github.com/MikeTeok/cajonera (5cb6d58)
+     The sparse Documents/Github/{capturador,cajonera} overlays restored here are
+     offline backups; replace them with fresh `git clone`s before building.
   4. Greeter: bash Documents/Github/warm-moon-greeter/install.sh (asks for sudo).
   5. Restart GTK apps and the desktop session so palette/theme changes reload.
-See README.md for details.
+See INSTALL.md and README.md for details.
 EOF

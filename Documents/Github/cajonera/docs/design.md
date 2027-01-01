@@ -294,6 +294,7 @@ Sections (the dialog edits `config.toml`; features §10 is the single schema):
 - **Appearance:** Theme (Dark / Light / System; Dark is the first-run default), Icon size (16–256, default 64), Folder sizes (Off / On demand / Smart; Smart is the default), Show hidden files, Folders first.
 - **Views:** Default view (Details / List / Icons), Default sort (Name / Size / Type / Modified), Sort direction (Ascending / Descending).
 - **Search:** Include subfolders by default.
+- **Folders with a saved view** (Files & Search): how many there are and Clear All, which asks for a second press on the same button.
 - **Shortcuts:** Read-only list in v1 with a note that bindings are overridden through `[keymap.override]` in `config.toml`; the in-app editor is later.
 - **Updates:** Updater state with one action (Check for updates, or Restart and update once a version is ready), Download updates automatically, Install when closing. A copy that does not update itself shows a single explanatory line.
 - **Advanced:** Configuration file path, Reset to defaults (per section, with confirmation). Hand-written unknown keys are preserved.
@@ -825,6 +826,7 @@ Anatomy: segments 24px high, padding 0 6, radius 4, gap 2, chevron 12 `text.mute
 - Left: `12 items` or `3 of 12 selected · 1.2 MiB`.
 - Center: active operation with a 48px mini progress bar (4px, accent) and `Copying 2 of 5 · 48%`; clicking opens the task center.
 - Right: free space, read-only badge (when the mount is read-only), clipboard count, view icon, zoom `100%`, task center button with count badge.
+- Folder view sign, first on the right side: folder icon 12 in `text.muted` and `Own view`, `View of "Photos"` or `Normal view kept here`, plus `· not saved` while the view on screen is another one. Only shown when a saved view applies. It is a button: it opens the folder view menu. Narrow windows keep the icon; its name says the rest.
 - In split view the bar is divided into two halves aligned with the panes; the task center stays at the far right.
 
 | State | Spec |
@@ -1146,8 +1148,8 @@ Type-ahead: typing letters selects the next entry starting with the prefix (1 s 
 
 - **Start:** press a selected row and move 4px. The drag preview appears after the threshold.
 - **Modifiers:** Ctrl/Cmd = copy; otherwise move (the core copy-verifies-removes across filesystems). Shift has no effect on internal drops yet. Alt = link (P2).
-- **Targets:** folder rows/cells, breadcrumb segments, sidebar places/devices, tabs, the other split pane, Trash, and the OS (drag-out).
-- **Hover:** target highlight per 5.1; hovering a tab for 600ms activates it; hovering a breadcrumb segment for 600ms navigates into it (cancel on leave). Holding a folder row for ~75ms opens an anchored cascade panel of its contents (spring-loaded expansion, features §4.7); hovering a subfolder cascades further, up to 8 levels.
+- **Targets:** folder rows/cells, breadcrumb segments, sidebar places/devices, the other split pane, Trash, and the OS (drag-out).
+- **Hover:** target highlight per 5.1; hovering an inactive tab for 600ms activates it, with the drag-over state of 5.6 while it waits, and the drag goes on (a tab itself takes no drop); hovering a breadcrumb segment for 600ms navigates into it (cancel on leave). Holding a folder row for ~75ms opens an anchored cascade panel of its contents (spring-loaded expansion, features §4.7); hovering a subfolder cascades further, up to 8 levels.
 - **Auto-scroll:** within 24px of the top/bottom edge, speed ramps from 4 to 16px per frame.
 - **Drop:** the operation is queued in the task center; the source selection stays until the operation commits.
 - **Inbound OS drop:** files dropped anywhere in the window go to the current folder; dropped on a folder row they go into that folder.

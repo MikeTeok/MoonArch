@@ -14,3 +14,26 @@ decorations = "Disabled"
 [navigation]
 # Hide the tab/title strip (and its reserved top band) when only one tab is open.
 hide-if-single = true
+
+# Same font as the XFCE terminal on the other drive:
+# "Iosevka Comfy Wide Fixed Expanded 10" (10pt, Expanded = Extended), with
+# Iosevka Nerd Font as fallback for the oh-my-posh / Fish prompt glyphs.
+[fonts]
+size = 13
+extras = [{ family = "Iosevka Nerd Font" }]
+
+[fonts.regular]
+family = "Iosevka Comfy Wide Fixed"
+style = "default"
+
+[fonts.bold]
+family = "Iosevka Comfy Wide Fixed"
+style = "default"
+
+[fonts.italic]
+family = "Iosevka Comfy Wide Fixed"
+style = "default"
+
+[fonts.bold-italic]
+family = "Iosevka Comfy Wide Fixed"
+style = "default"

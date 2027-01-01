@@ -1,3 +1,31 @@
+diff --git a/README.md b/README.md
+index 32ecbf6..6e6856d 100644
+--- a/README.md
++++ b/README.md
+@@ -29,6 +29,7 @@
+ <p align="center">
+   <a href="#highlights">Highlights</a> ·
+   <a href="#customization">Customization</a> ·
++  <a href="#what-additional-changes-in-this-fork">Fork changes</a> ·
+   <a href="#my-pc-my-software">The project</a> ·
+   <a href="#download-cajonera-072">Download</a> ·
+   <a href="#performance">Performance</a> ·
+@@ -87,6 +88,15 @@
+   </tr>
+ </table>
+ 
++## What additional changes in this fork
++
++This fork ([MikeTeok/cajonera](https://github.com/MikeTeok/cajonera)) is based on upstream [javicordero/cajonera](https://github.com/javicordero/cajonera) v0.7.2 and adds Warm Moon desktop integration and a few visual fixes:
++
++- **Warm Moon theme**: adds a `Warm Moon` option to Settings → Appearance (`appearance.theme = "warm_moon"`). It follows the eleven-colour palette saved in Warm Moon (Crabshell) Settings (`~/.local/state/warm-moon/state.json`) and updates the running window live when the palette changes. Rosé Pine Moon is used as the fallback palette. The new theme is named `Warm Moon` in all shipped languages.
++- **Shared opacity**: in the Warm Moon theme, Cajonera reads Warm Moon's background opacity (clamped to 40–100%) and follows live changes. The Settings opacity slider mirrors that value read-only, and `appearance.opacity` serves as the fallback when Warm Moon does not provide one.
++- **Solid active tab under transparency**: the active tab body, square-bottom mask and curved feet use a solid background so the overlapping shapes do not stack translucent alpha below 100% opacity. Tab activation also switches all of those layers together in one frame instead of animating or fading them separately, removing the mid-switch seam/two-shape artifact.
++- **Cleaner native popup menus**: the popup menu surface suppresses Rune's default focus ring, since individual menu rows draw their own focus. This prevents a blue ring from bleeding through the transparent rounded corners of the menu.
++
+ ## My PC, My Software
+ 
+ <p align="center"><a href="https://mypcmysoftware.com/en/"><img src="docs/assets/mypc-suite.webp" width="100%" alt="My PC My Software: a vintage computer typing 4 8 15 16 23 42 on its screen"></a></p>
 diff --git a/crates/cajonera-core/src/config/schema.rs b/crates/cajonera-core/src/config/schema.rs
 index 5d071f8..eed4064 100644
 --- a/crates/cajonera-core/src/config/schema.rs
@@ -12,23 +40,23 @@ index 5d071f8..eed4064 100644
  
  setting_enum! {
 diff --git a/crates/cajonera/src/i18n.rs b/crates/cajonera/src/i18n.rs
-index de4c4db..6fff2c8 100644
+index 8aa267b..6591844 100644
 --- a/crates/cajonera/src/i18n.rs
 +++ b/crates/cajonera/src/i18n.rs
 @@ -313,7 +313,7 @@ mod tests {
          let en_keys: BTreeSet<&String> = en.keys().collect();
          assert_eq!(
              en.len(),
--            904,
-+            905,
-             "the catalogs include KDE Connect, throw, folder size, drag count, group-by-kind, search category, clean, duplicates, bookmark, custom sidebar, sidebar customization, tags, recents, conflict option, multi-pane layout, command bar, photos and columns views, color theme, window opacity, drawer, updates, undo history and journal recovery keys"
+-            939,
++            940,
+             "the catalogs include KDE Connect, throw, folder size, drag count, group-by-kind, search category, clean, duplicates, bookmark, custom sidebar, sidebar customization, tags, recents, conflict option, multi-pane layout, command bar, photos and columns views, color theme, window opacity, drawer, updates, undo history, journal recovery and folder view keys"
          );
          for key in en.keys() {
 diff --git a/crates/cajonera/src/main.rs b/crates/cajonera/src/main.rs
-index 741bd21..5e6050a 100644
+index e219474..9d1000a 100644
 --- a/crates/cajonera/src/main.rs
 +++ b/crates/cajonera/src/main.rs
-@@ -29,6 +29,7 @@ mod theme;
+@@ -30,6 +30,7 @@ mod theme;
  mod theme_icons;
  mod throw;
  mod views;
@@ -37,7 +65,7 @@ index 741bd21..5e6050a 100644
  fn main() {
      #[cfg(any(target_os = "linux", windows))]
 diff --git a/crates/cajonera/src/poll.rs b/crates/cajonera/src/poll.rs
-index 2413643..5660bd2 100644
+index e1e0e61..16172f9 100644
 --- a/crates/cajonera/src/poll.rs
 +++ b/crates/cajonera/src/poll.rs
 @@ -34,7 +34,21 @@ const DRAIN_MAX: usize = 256;
@@ -62,7 +90,7 @@ index 2413643..5660bd2 100644
      changed |= crate::views::shell::network_connect::poll(state, tx);
      // The clipboard worker wakes us when another application replaces our offer.
      if state
-@@ -338,6 +352,7 @@ pub(crate) fn apply_theme(state: &mut AppState) {
+@@ -339,6 +353,7 @@ pub(crate) fn apply_theme(state: &mut AppState) {
          .as_ref()
          .map(|file| file.config().appearance.theme.into())
          .unwrap_or_default();
@@ -71,10 +99,10 @@ index 2413643..5660bd2 100644
  }
  
 diff --git a/crates/cajonera/src/scenes.rs b/crates/cajonera/src/scenes.rs
-index 864a352..0364a46 100644
+index 4e2c0f2..dae5bb3 100644
 --- a/crates/cajonera/src/scenes.rs
 +++ b/crates/cajonera/src/scenes.rs
-@@ -97,6 +97,7 @@ fn reset(state: &mut AppState, root: &Path, appearance: Appearance) {
+@@ -107,6 +107,7 @@ fn reset(state: &mut AppState, root: &Path, appearance: Appearance) {
          Appearance::LightRose => ThemeMode::LightRose,
          Appearance::DarkGray => ThemeMode::DarkGray,
          Appearance::DarkLegacy => ThemeMode::DarkLegacy,
@@ -83,10 +111,10 @@ index 864a352..0364a46 100644
      };
      state.startup = Startup::Ready;
 diff --git a/crates/cajonera/src/state.rs b/crates/cajonera/src/state.rs
-index 9d43f6b..5d052ba 100644
+index 3c359ee..cf7ea4e 100644
 --- a/crates/cajonera/src/state.rs
 +++ b/crates/cajonera/src/state.rs
-@@ -1103,6 +1103,18 @@ impl AppState {
+@@ -1135,6 +1135,18 @@ impl AppState {
          let Some(cfg) = appearance_cfg else {
              return crate::theme::ThemeCustom::default();
          };
@@ -105,7 +133,7 @@ index 9d43f6b..5d052ba 100644
          crate::theme::ThemeCustom {
              accent: cfg.active_accent().and_then(crate::theme::Color::parse_hex),
              background_tint: cfg
-@@ -1110,12 +1122,7 @@ impl AppState {
+@@ -1142,12 +1154,7 @@ impl AppState {
                  .as_deref()
                  .and_then(crate::theme::Color::parse_hex),
              has_background_image: self.backdrop_pixels.is_some(),
@@ -220,10 +248,10 @@ index 3b34371..1782a60 100644
      };
      let ball_d = ball_diameter(width, height);
 diff --git a/crates/cajonera/src/views/shell/overlays.rs b/crates/cajonera/src/views/shell/overlays.rs
-index 0d1b3cd..32dabf7 100644
+index 2df0d27..574d984 100644
 --- a/crates/cajonera/src/views/shell/overlays.rs
 +++ b/crates/cajonera/src/views/shell/overlays.rs
-@@ -1442,6 +1442,10 @@ pub(super) fn menu_surface(
+@@ -1443,6 +1443,10 @@ pub(super) fn menu_surface(
          .border(1.0, p.border.ink())
          .focusable(true)
          .autofocus()
@@ -235,10 +263,10 @@ index 0d1b3cd..32dabf7 100644
      if let Some(title) = &menu.title {
          m = m.child(
 diff --git a/crates/cajonera/src/views/shell/preferences.rs b/crates/cajonera/src/views/shell/preferences.rs
-index 112107a..f82614d 100644
+index 3958e64..d341dde 100644
 --- a/crates/cajonera/src/views/shell/preferences.rs
 +++ b/crates/cajonera/src/views/shell/preferences.rs
-@@ -248,8 +248,12 @@ fn pick_theme_choice(s: &mut AppState, index: usize) {
+@@ -448,8 +448,12 @@ fn pick_theme_choice(s: &mut AppState, index: usize) {
              2 => Theme::Light,
              4 => Theme::DarkLegacy,
              5 => Theme::LightRose,
@@ -251,7 +279,7 @@ index 112107a..f82614d 100644
          s.accent_hex_edit =
              rune::TextEdit::new(d.appearance.active_accent().unwrap_or_default().to_owned());
      }
-@@ -263,6 +267,7 @@ fn theme_index(theme: Theme) -> usize {
+@@ -463,6 +467,7 @@ fn theme_index(theme: Theme) -> usize {
          Theme::DarkGray => 3,
          Theme::DarkLegacy => 4,
          Theme::LightRose => 5,
@@ -259,7 +287,7 @@ index 112107a..f82614d 100644
      }
  }
  
-@@ -867,6 +872,7 @@ pub(super) fn view(s: &AppState, a: theme::Appearance) -> El {
+@@ -1109,6 +1114,7 @@ pub(super) fn view(s: &AppState, a: theme::Appearance) -> El {
                              &t("settings.theme.dark_gray"),
                              &t("settings.theme.dark_legacy"),
                              &t("settings.theme.light_rose"),
@@ -267,7 +295,7 @@ index 112107a..f82614d 100644
                          ],
                          theme_index(c.appearance.theme),
                          pick_theme_choice,
-@@ -890,6 +896,7 @@ pub(super) fn view(s: &AppState, a: theme::Appearance) -> El {
+@@ -1138,6 +1144,7 @@ pub(super) fn view(s: &AppState, a: theme::Appearance) -> El {
                              &t("settings.theme.dark_gray"),
                              &t("settings.theme.dark_legacy"),
                              &t("settings.theme.light_rose"),
@@ -275,7 +303,7 @@ index 112107a..f82614d 100644
                          ],
                          theme_index(c.appearance.theme),
                          pick_theme_choice,
-@@ -908,6 +915,7 @@ pub(super) fn view(s: &AppState, a: theme::Appearance) -> El {
+@@ -1156,6 +1163,7 @@ pub(super) fn view(s: &AppState, a: theme::Appearance) -> El {
                          match a {
                              theme::Appearance::LightRose => "#D70082",
                              theme::Appearance::Light => "#5542BA",
@@ -283,7 +311,7 @@ index 112107a..f82614d 100644
                              _ => "#B9A5FF",
                          },
                          false,
-@@ -1039,21 +1047,31 @@ pub(super) fn view(s: &AppState, a: theme::Appearance) -> El {
+@@ -1287,21 +1295,31 @@ pub(super) fn view(s: &AppState, a: theme::Appearance) -> El {
                          );
                      }
  
@@ -318,7 +346,7 @@ index 112107a..f82614d 100644
                              .on_change_tx(|s: &mut AppState, value, done, tx| {
                                  if let Some(Panel::Settings { config: d, .. }) =
                                      &mut s.shell.overlays.preferences
-@@ -1065,13 +1083,15 @@ pub(super) fn view(s: &AppState, a: theme::Appearance) -> El {
+@@ -1313,13 +1331,15 @@ pub(super) fn view(s: &AppState, a: theme::Appearance) -> El {
                                  s.opacity_dragging = !done;
                                  s.sync_window_transparency();
                                  tx.request_poll();
@@ -358,10 +386,10 @@ index 2acfdf3..7ccc8fe 100644
  
      let mut form = rune_settings::Form::new(look, dialog.choice, |st: &mut AppState| {
 diff --git a/crates/cajonera/src/views/tabs.rs b/crates/cajonera/src/views/tabs.rs
-index f32ec30..8e3bab2 100644
+index 758b7ea..01f0c45 100644
 --- a/crates/cajonera/src/views/tabs.rs
 +++ b/crates/cajonera/src/views/tabs.rs
-@@ -321,6 +321,11 @@ fn tab_item(
+@@ -346,6 +346,11 @@ fn tab_item(
              |context| format!("{} · {context}", tab.title),
          ))
          .a11y_selected(active)
@@ -373,7 +401,7 @@ index f32ec30..8e3bab2 100644
          .hover_group()
          .focus_ring(2.0, 1.0, p.focus_ring.ink())
          .on_press({
-@@ -459,7 +464,9 @@ fn tab_item(
+@@ -484,7 +489,9 @@ fn tab_item(
      }
  
      if active {
@@ -385,7 +413,7 @@ index f32ec30..8e3bab2 100644
          let foot = |icon, left, right| {
              super::glyph(icon, TAB_FOOT, active_bg)
 diff --git a/docs/design.md b/docs/design.md
-index 55f0bd8..6efe788 100644
+index 04d94ce..8781c99 100644
 --- a/docs/design.md
 +++ b/docs/design.md
 @@ -16,7 +16,7 @@ Units are **logical pixels at 96 DPI, scale factor 1x**, unless stated otherwise
@@ -397,7 +425,7 @@ index 55f0bd8..6efe788 100644
  
  These values supersede the corresponding v1 examples below.
  
-@@ -1345,7 +1345,7 @@ Minimum 24x24 logical px, 28x28 preferred for icon buttons, 4px minimum gap betw
+@@ -1347,7 +1347,7 @@ Minimum 24x24 logical px, 28x28 preferred for icon buttons, 4px minimum gap betw
  
  ## 10.3 Dark / light and accent
  
@@ -406,7 +434,7 @@ index 55f0bd8..6efe788 100644
  - Cajonera keeps its own purple accent in v1 (identity). Following the KDE accent color is P2 and must never break contrast.
  - A custom accent also rebuilds `color.surface.hover` and `color.surface.active`: `color.surface` mixed with the accent, 12% and 18% in the dark themes, 5% and 10% in light. Without a custom accent the values of §4.2 and §4.3 apply.
  - Theme switches re-resolve themed icons and thumbnails; no restart.
-@@ -1354,7 +1354,7 @@ Minimum 24x24 logical px, 28x28 preferred for icon buttons, 4px minimum gap betw
+@@ -1356,7 +1356,7 @@ Minimum 24x24 logical px, 28x28 preferred for icon buttons, 4px minimum gap betw
  
  - Optional blur only behind transient overlays (menus, dialogs) when KWin blur is available and enabled; fallback is an opaque `surface.overlay`.
  - Never blur the main window content and never rely on blur for contrast.
@@ -416,10 +444,10 @@ index 55f0bd8..6efe788 100644
  - Text, icons, thumbnails, controls, menus, dialogs, popovers, sheets and the Settings window stay solid. The contrast targets of §4.4 assume an opaque window: at low opacity, legibility depends on what is behind it.
  - No acrylic/vibrancy effects on the file area.
 diff --git a/docs/features.md b/docs/features.md
-index 022fa05..35a2a9f 100644
+index e090af9..e057118 100644
 --- a/docs/features.md
 +++ b/docs/features.md
-@@ -729,8 +729,8 @@ Config path: `~/.config/cajonera/config.toml` (Linux) / `%APPDATA%\cajonera\conf
+@@ -763,8 +763,8 @@ Config path: `~/.config/cajonera/config.toml` (Linux) / `%APPDATA%\cajonera\conf
  |---|---|---|---|
  | `general.language` | `en` \| `es` \| `fr` \| `de` \| `it` \| `pt-BR` \| `zh-CN` \| `zh-TW` \| `ja` \| `ko` | `en` | UI language (docs/i18n.md). |
  | `general.session_restore` | `last` \| `home` | `last` | Session restore mode. |
@@ -431,10 +459,10 @@ index 022fa05..35a2a9f 100644
  | `appearance.show_hidden` | bool | false | Default hidden-file visibility. |
  | `appearance.folder_sizes` | `off` \| `manual` \| `smart` | `smart` | Folder size calculation in Details and List. |
 diff --git a/locales/de.json b/locales/de.json
-index 9d7fc97..1339ebb 100644
+index ae30142..ea0ea79 100644
 --- a/locales/de.json
 +++ b/locales/de.json
-@@ -848,6 +848,7 @@
+@@ -873,6 +873,7 @@
    "date.month_short.11": "Nov",
    "date.month_short.12": "Dez",
    "settings.theme.light_rose": "Angepasst · Helles Rosé",
@@ -443,10 +471,10 @@ index 9d7fc97..1339ebb 100644
    "settings.theme.dark_gray": "Dunkelgrau",
    "settings.colors.accent": "Akzentfarbe",
 diff --git a/locales/en.json b/locales/en.json
-index 369ad04..fe76c64 100644
+index fa75d45..333d4e9 100644
 --- a/locales/en.json
 +++ b/locales/en.json
-@@ -848,6 +848,7 @@
+@@ -873,6 +873,7 @@
    "date.month_short.11": "Nov",
    "date.month_short.12": "Dec",
    "settings.theme.light_rose": "Custom · Light Rose",
@@ -455,10 +483,10 @@ index 369ad04..fe76c64 100644
    "settings.theme.dark_gray": "Dark gray",
    "settings.colors.accent": "Accent color",
 diff --git a/locales/es.json b/locales/es.json
-index f9f5dcf..0072d97 100644
+index bc17cc8..6d56229 100644
 --- a/locales/es.json
 +++ b/locales/es.json
-@@ -848,6 +848,7 @@
+@@ -873,6 +873,7 @@
    "date.month_short.11": "Nov",
    "date.month_short.12": "Dic",
    "settings.theme.light_rose": "Personalizado · Claro rosa",
@@ -467,10 +495,10 @@ index f9f5dcf..0072d97 100644
    "settings.theme.dark_gray": "Gris oscuro",
    "settings.colors.accent": "Color de acento",
 diff --git a/locales/fr.json b/locales/fr.json
-index d4b64a0..e9a6690 100644
+index 4875f31..0be36a5 100644
 --- a/locales/fr.json
 +++ b/locales/fr.json
-@@ -848,6 +848,7 @@
+@@ -873,6 +873,7 @@
    "date.month_short.11": "nov.",
    "date.month_short.12": "déc.",
    "settings.theme.light_rose": "Personnalisé · Rose clair",
@@ -479,10 +507,10 @@ index d4b64a0..e9a6690 100644
    "settings.theme.dark_gray": "Gris foncé",
    "settings.colors.accent": "Couleur d’accentuation",
 diff --git a/locales/it.json b/locales/it.json
-index 72457d7..e379fb9 100644
+index c22918d..7727e38 100644
 --- a/locales/it.json
 +++ b/locales/it.json
-@@ -848,6 +848,7 @@
+@@ -873,6 +873,7 @@
    "date.month_short.11": "nov",
    "date.month_short.12": "dic",
    "settings.theme.light_rose": "Personalizzato · Rosa chiaro",
@@ -491,10 +519,10 @@ index 72457d7..e379fb9 100644
    "settings.theme.dark_gray": "Grigio scuro",
    "settings.colors.accent": "Colore di evidenziazione",
 diff --git a/locales/ja.json b/locales/ja.json
-index d4807af..ddbc39f 100644
+index b37e97d..52fc251 100644
 --- a/locales/ja.json
 +++ b/locales/ja.json
-@@ -848,6 +848,7 @@
+@@ -873,6 +873,7 @@
    "date.month_short.11": "11月",
    "date.month_short.12": "12月",
    "settings.theme.light_rose": "カスタム · ライトローズ",
@@ -503,10 +531,10 @@ index d4807af..ddbc39f 100644
    "settings.theme.dark_gray": "ダークグレー",
    "settings.colors.accent": "アクセントカラー",
 diff --git a/locales/ko.json b/locales/ko.json
-index c57e9bf..64b0014 100644
+index 414b6e1..39c4450 100644
 --- a/locales/ko.json
 +++ b/locales/ko.json
-@@ -848,6 +848,7 @@
+@@ -873,6 +873,7 @@
    "date.month_short.11": "11월",
    "date.month_short.12": "12월",
    "settings.theme.light_rose": "사용자 지정 · 밝은 장미색",
@@ -515,10 +543,10 @@ index c57e9bf..64b0014 100644
    "settings.theme.dark_gray": "진한 회색",
    "settings.colors.accent": "강조 색상",
 diff --git a/locales/pt-BR.json b/locales/pt-BR.json
-index 07952f7..da4b223 100644
+index 9dc6300..d24b3a7 100644
 --- a/locales/pt-BR.json
 +++ b/locales/pt-BR.json
-@@ -848,6 +848,7 @@
+@@ -873,6 +873,7 @@
    "date.month_short.11": "Nov",
    "date.month_short.12": "Dez",
    "settings.theme.light_rose": "Personalizado · Rosa claro",
@@ -527,10 +555,10 @@ index 07952f7..da4b223 100644
    "settings.theme.dark_gray": "Cinza escuro",
    "settings.colors.accent": "Cor de destaque",
 diff --git a/locales/zh-CN.json b/locales/zh-CN.json
-index ba00cb7..c317f47 100644
+index 9028cfc..46ace57 100644
 --- a/locales/zh-CN.json
 +++ b/locales/zh-CN.json
-@@ -848,6 +848,7 @@
+@@ -873,6 +873,7 @@
    "date.month_short.11": "11月",
    "date.month_short.12": "12月",
    "settings.theme.light_rose": "自定义 · 浅玫瑰",
@@ -539,10 +567,10 @@ index ba00cb7..c317f47 100644
    "settings.theme.dark_gray": "深灰色",
    "settings.colors.accent": "强调色",
 diff --git a/locales/zh-TW.json b/locales/zh-TW.json
-index 7e36d0c..cbd4fa0 100644
+index eb90d8b..0d42a43 100644
 --- a/locales/zh-TW.json
 +++ b/locales/zh-TW.json
-@@ -848,6 +848,7 @@
+@@ -873,6 +873,7 @@
    "date.month_short.11": "11月",
    "date.month_short.12": "12月",
    "settings.theme.light_rose": "自訂 · 淺玫瑰",

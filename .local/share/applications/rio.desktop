@@ -2,7 +2,7 @@
 Type=Application
 TryExec=rio
 Exec=rio
-Icon=/home/miketeok/.local/share/icons/hicolor/scalable/apps/gnome-terminal-warm.png
+Icon=moonarch-rio
 Terminal=false
 Categories=System;TerminalEmulator;
 

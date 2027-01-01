@@ -1,0 +1,56 @@
+# Explicit Arch Linux packages on archmoon (snapshot 2027-01-01)
+# Source: `pacman -Qqe`
+# This is a reference snapshot of the machine, including hardware/system packages.
+# Install the desktop/build subset with the command in INSTALL.md; adapt kernel,
+# bootloader, firmware, CPU microcode and GPU drivers for your hardware.
+
+base
+base-devel
+bluez
+bluez-utils
+efibootmgr
+fcitx5
+fcitx5-chinese-addons
+fcitx5-configtool
+fcitx5-gtk
+fcitx5-hangul
+fcitx5-qt
+fish
+git
+github-cli
+gram
+greetd
+grim
+grub
+gst-plugin-pipewire
+htop
+hypr-keybind-manager
+hyprland
+hyprpolkitagent
+intel-ucode
+linux
+linux-firmware
+mesa
+mkinitcpio
+networkmanager
+noto-fonts
+noto-fonts-cjk
+noto-fonts-emoji
+oh-my-posh-bin
+paru-bin
+paru-bin-debug
+pipewire-alsa
+pipewire-jack
+pipewire-pulse
+rio
+rustup
+slurp
+sudo
+sway
+vulkan-radeon
+wireplumber
+xdg-desktop-portal-hyprland
+yay-bin
+yay-bin-debug
+zen-browser-bin
+zram-generator
