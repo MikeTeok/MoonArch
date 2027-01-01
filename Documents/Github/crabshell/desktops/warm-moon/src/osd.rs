@@ -11,8 +11,8 @@ use std::time::Duration;
 const HIDE: Duration = Duration::from_millis(1500);
 /// Single-row content width: icon + horizontal track + percentage label.
 const CONTENT_W: f64 = 196.0;
-/// Row height plus 10px bottom breathing room.
-const CONTENT_H: f64 = 28.0;
+/// Row height plus 12px bottom breathing room.
+const CONTENT_H: f64 = 30.0;
 /// Horizontal outer padding once the drawer has expanded.
 const PAD_X: f64 = 12.0;
 /// Small gap below the date bar so the meter sits close to the text.
@@ -220,7 +220,7 @@ pub fn content(cx: &Cx, view: VolumeDrawer) -> Stack {
           .left((f.geom.content_x - f.geom.panel.x) as f32)
           .top(dy as f32)
           .width(CONTENT_W as f32)
-          .height(CONTENT_H as f32)
+          .height(ROW_H)
           .opacity(f.content_alpha as f32)
       }),
     )
