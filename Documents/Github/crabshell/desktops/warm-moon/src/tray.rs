@@ -228,12 +228,17 @@ fn open_tray_menu(cx: &Cx, host: &TrayHost, id: &str) {
     let menu_signal = menu_host.menu();
     let closer = cx.clone();
     let id_check = id_owned.clone();
+    let seen = cx.signal(false);
     cx.effect(move || {
       let open = menu_signal.get();
-      if !open
+      if open
         .as_ref()
         .is_some_and(|menu| menu.item == id_check)
       {
+        seen.set(true);
+      } else if seen.get() {
+        // The menu was open and the app closed it; close our popup too.
+        // Ignore the initial None while the layout is still loading.
         closer.close_popup();
       }
     });
