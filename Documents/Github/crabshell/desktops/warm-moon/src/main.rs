@@ -100,6 +100,7 @@ fn main() {
     cursor::apply_to_desktop(&config::cursor_theme(), config::cursor_size());
     gtk::apply_to_desktop(&config::palette(), config::opacity(), true);
     sync_opencode_theme(&config::palette());
+    aurora::sync_theme(&config::palette(), config::opacity());
     cx.on_change(
       move || Some(config::icon_theme()),
       move |cx, theme| {
@@ -120,6 +121,7 @@ fn main() {
         let (palette, opacity) = appearance;
         gtk::apply_to_desktop(palette, *opacity, false);
         sync_opencode_theme(palette);
+        aurora::sync_theme(palette, *opacity);
       },
     );
     let sh = state::Shell {

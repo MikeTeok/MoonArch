@@ -3,31 +3,29 @@ id = "warm-moon"
 name = "Warm Moon"
 version = "1.0.0"
 author = "MikeTeok"
-description = "Rosé Pine Moon palette matching the Warm Moon Hyprland desktop, with background-only translucency at 60% shell opacity."
+description = "Rosé Pine Moon palette synced automatically from Warm Moon settings."
 
 [theme]
 base = "NEVKO"
 dark = true
 
-# Warm Moon palette: base #232136, panel #2a273f, border #56526e, text #e0def4.
-# Shell backgrounds stay translucent at 60%; the custom library layout uses
-# transparent panels so only the single outer background layer is visible.
+# Background/panel colors come from Warm Moon settings and its opacity slider.
 bg = "#23213699"
 chrome = "#23213699"
 surface = "#2a273fcc"
-surface_hover = "#3a3650dd"
-raised = "#2a273fdd"
+surface_hover = "#3c3953de"
+raised = "#2a273fde"
 border = "#56526ecc"
 
 text = "#e0def4"
 text_dim = "#908caa"
-text_faint = "#6e6a86"
+text_faint = "#6d6a85"
 
-accent = "#f6c177"
-accent_2 = "#c4a7e7"
+accent = "#c4a7e7"
+accent_2 = "#ea9a97"
 on_accent = "#232136"
 
-play = "#f6c177"
+play = "#c4a7e7"
 online = "#9ccfd8"
 in_game = "#ea9a97"
 away = "#f6c177"

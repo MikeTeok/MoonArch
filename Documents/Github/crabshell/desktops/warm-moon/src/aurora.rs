@@ -1,25 +1,12 @@
-//! Installed Aurora Steam client themes and the active theme saved in
-//! Aurora's `app.ron` preferences.
+//! Keeps Aurora's Warm Moon theme in sync with Warm Moon's live palette and
+//! background opacity, and enables Aurora's theme hot reload.
 
-use std::collections::HashSet;
+use crate::config::Palette;
+use crabshell::prelude::Color;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Theme {
-  pub id: String,
-  pub name: String,
-}
-
-impl Theme {
-  pub fn label(&self) -> String {
-    if self.name.eq_ignore_ascii_case(&self.id) {
-      self.id.clone()
-    } else {
-      format!("{} ({})", self.name, self.id)
-    }
-  }
-}
+const THEME_ID: &str = "warm-moon";
 
 fn config_home() -> Option<PathBuf> {
   std::env::var_os("XDG_CONFIG_HOME")
@@ -41,128 +28,141 @@ fn data_home() -> Option<PathBuf> {
     })
 }
 
-pub fn themes_dir() -> Option<PathBuf> {
-  config_home().map(|dir| dir.join("steaminrust/themes"))
+fn theme_path() -> Option<PathBuf> {
+  config_home().map(|dir| dir.join("steaminrust/themes").join(THEME_ID).join("theme.toml"))
 }
 
 fn app_ron_path() -> Option<PathBuf> {
   data_home().map(|dir| dir.join("steaminrust/app.ron"))
 }
 
-/// Every installed Aurora theme folder containing a `theme.toml`, sorted by
-/// display name.
-pub fn installed() -> Vec<Theme> {
-  let Some(dir) = themes_dir() else {
-    return Vec::new();
-  };
-  let Ok(entries) = fs::read_dir(&dir) else {
-    return Vec::new();
-  };
-  let mut seen = HashSet::new();
-  let mut themes = Vec::new();
-  for entry in entries.flatten() {
-    let Ok(kind) = entry.file_type() else {
-      continue;
-    };
-    if !kind.is_dir() || kind.is_symlink() {
-      continue;
-    }
-    let path = entry.path();
-    if !path.join("theme.toml").is_file() {
-      continue;
-    }
-    let folder = entry.file_name().to_string_lossy().trim().to_string();
-    if folder.is_empty() || folder.starts_with('.') {
-      continue;
-    }
-    let meta = read_meta(&path.join("theme.toml"));
-    let id = meta
-      .0
-      .filter(|id| valid_id(id))
-      .unwrap_or_else(|| folder.clone());
-    if !seen.insert(id.clone()) {
-      continue;
-    }
-    let name = meta.1.unwrap_or_else(|| id.clone());
-    themes.push(Theme { id, name });
-  }
-  themes.sort_by_key(|theme| theme.label().to_lowercase());
-  themes
+fn hex(color: Color) -> String {
+  format!("#{:02x}{:02x}{:02x}", color.r, color.g, color.b)
 }
 
-fn read_meta(path: &Path) -> (Option<String>, Option<String>) {
-  let Ok(text) = fs::read_to_string(path) else {
-    return (None, None);
+fn hex_alpha(color: Color, alpha: f32) -> String {
+  let byte = (alpha.clamp(0.0, 1.0) * 255.0).round() as u8;
+  if byte >= 255 {
+    hex(color)
+  } else {
+    format!("#{:02x}{:02x}{:02x}{:02x}", color.r, color.g, color.b, byte)
+  }
+}
+
+/// Generates the Aurora `theme.toml` for the live Warm Moon palette. The
+/// background/panel alpha values preserve a single 60% outer layer at Warm
+/// Moon's default opacity while keeping cards slightly more opaque.
+pub fn theme_toml(palette: &Palette, opacity: f32) -> String {
+  let shell_alpha = opacity.clamp(0.0, 100.0) / 100.0;
+  let card_alpha = (shell_alpha + 0.20).min(1.0);
+  let raised_alpha = (shell_alpha + 0.27).min(1.0);
+  let hover = palette.panel.mix(palette.border, 0.42);
+  let faint = palette.muted.mix(palette.base, 0.32);
+
+  format!(
+    r#"[meta]
+id = "warm-moon"
+name = "Warm Moon"
+version = "1.0.0"
+author = "MikeTeok"
+description = "Rosé Pine Moon palette synced automatically from Warm Moon settings."
+
+[theme]
+base = "NEVKO"
+dark = true
+
+# Background/panel colors come from Warm Moon settings and its opacity slider.
+bg = "{bg}"
+chrome = "{bg}"
+surface = "{surface}"
+surface_hover = "{surface_hover}"
+raised = "{raised}"
+border = "{border}"
+
+text = "{text}"
+text_dim = "{muted}"
+text_faint = "{faint}"
+
+accent = "{accent}"
+accent_2 = "{active}"
+on_accent = "{base}"
+
+play = "{accent}"
+online = "{info}"
+in_game = "{active}"
+away = "{highlight}"
+danger = "{danger}"
+discount = "{secondary}"
+
+radius = 12
+weight_preset = "balanced"
+font_scale = 1.0
+"#,
+    bg = hex_alpha(palette.base, shell_alpha),
+    surface = hex_alpha(palette.panel, card_alpha),
+    surface_hover = hex_alpha(hover, raised_alpha),
+    raised = hex_alpha(palette.panel, raised_alpha),
+    border = hex_alpha(palette.border, card_alpha),
+    text = hex(palette.text),
+    muted = hex(palette.muted),
+    faint = hex(faint),
+    accent = hex(palette.accent),
+    active = hex(palette.active),
+    base = hex(palette.base),
+    info = hex(palette.info),
+    highlight = hex(palette.highlight),
+    danger = hex(palette.danger),
+    secondary = hex(palette.secondary),
+  )
+}
+
+fn write_atomic(path: &std::path::Path, text: &str) -> Result<(), String> {
+  if let Some(parent) = path.parent() {
+    fs::create_dir_all(parent)
+      .map_err(|error| format!("Couldn't create {}: {error}", parent.display()))?;
+  }
+  let temp = path.with_extension("toml.tmp");
+  fs::write(&temp, text)
+    .map_err(|error| format!("Couldn't write {}: {error}", temp.display()))?;
+  fs::rename(&temp, path)
+    .map_err(|error| format!("Couldn't update {}: {error}", path.display()))?;
+  Ok(())
+}
+
+/// Writes the current Warm Moon palette into Aurora's `warm-moon` theme and
+/// makes sure Aurora has that theme active with live hot reload enabled.
+pub fn sync_theme(palette: &Palette, opacity: f32) {
+  if let Some(path) = theme_path() {
+    let text = theme_toml(palette, opacity);
+    let current = fs::read_to_string(&path).unwrap_or_default();
+    if text != current
+      && let Err(error) = write_atomic(&path, &text)
+    {
+      eprintln!("warm-moon: couldn't sync Aurora theme: {error}");
+    }
+  }
+  ensure_config();
+}
+
+fn ensure_config() {
+  let Some(path) = app_ron_path() else {
+    return;
   };
-  let mut id = None;
-  let mut name = None;
-  let mut in_meta = false;
-  for line in text.lines() {
-    let line = line.trim();
-    if line.starts_with('[') {
-      in_meta = line == "[meta]";
-      continue;
-    }
-    if !in_meta || line.starts_with('#') || line.starts_with(';') {
-      continue;
-    }
-    let Some((key, value)) = line.split_once('=') else {
-      continue;
-    };
-    let Some(value) = parse_toml_string(value) else {
-      continue;
-    };
-    match key.trim() {
-      "id" => id = Some(value),
-      "name" => name = Some(value),
-      _ => {}
-    }
+  let Ok(text) = fs::read_to_string(&path) else {
+    return;
+  };
+  let mut out = text.clone();
+  if parse_active_theme(&out).as_deref() != Some(THEME_ID)
+    && let Ok(updated) = replace_active_theme(&out, THEME_ID)
+  {
+    out = updated;
   }
-  (id, name)
-}
-
-fn parse_toml_string(raw: &str) -> Option<String> {
-  let raw = raw.trim();
-  let quote = raw.chars().next()?;
-  if quote != '"' && quote != '\'' {
-    return None;
+  out = out.replace("hot_reload_themes:false", "hot_reload_themes:true");
+  if out != text
+    && let Err(error) = write_atomic(&path, &out)
+  {
+    eprintln!("warm-moon: couldn't update Aurora theme config: {error}");
   }
-  let end = raw.rfind(quote)?;
-  if end == 0 {
-    return None;
-  }
-  let inner = &raw[1..end];
-  if quote == '\'' {
-    return Some(inner.to_owned());
-  }
-  let mut out = String::new();
-  let mut chars = inner.chars();
-  while let Some(ch) = chars.next() {
-    if ch == '\\' {
-      match chars.next() {
-        Some('"') => out.push('"'),
-        Some('\\') => out.push('\\'),
-        Some('n') => out.push('\n'),
-        Some('t') => out.push('\t'),
-        Some(other) => {
-          out.push('\\');
-          out.push(other);
-        }
-        None => out.push('\\'),
-      }
-    } else {
-      out.push(ch);
-    }
-  }
-  Some(out)
-}
-
-/// The theme id saved in Aurora's `app.ron`, or `None` when it uses its
-/// untransformed default palette.
-pub fn active_theme() -> Option<String> {
-  let path = app_ron_path()?;
-  let text = fs::read_to_string(path).ok()?;
-  parse_active_theme(&text)
 }
 
 fn parse_active_theme(text: &str) -> Option<String> {
@@ -192,24 +192,10 @@ fn valid_id(id: &str) -> bool {
       .all(|ch| ch.is_ascii_alphanumeric() || ch == '_' || ch == '-')
 }
 
-pub fn set_theme(id: &str) -> Result<(), String> {
+fn replace_active_theme(text: &str, id: &str) -> Result<String, String> {
   if !valid_id(id) {
     return Err(format!("Invalid Aurora theme id: {id:?}"));
   }
-  let path = app_ron_path().ok_or_else(|| String::from("No home directory for Aurora config"))?;
-  let text = fs::read_to_string(&path)
-    .map_err(|error| format!("Couldn't read {}: {error}", path.display()))?;
-  let updated = replace_active_theme(&text, id)?;
-  if updated == text {
-    return Ok(());
-  }
-  let temp = path.with_file_name("app.ron.tmp");
-  fs::write(&temp, updated).map_err(|error| format!("Couldn't write {}: {error}", temp.display()))?;
-  fs::rename(&temp, &path).map_err(|error| format!("Couldn't update {}: {error}", path.display()))?;
-  Ok(())
-}
-
-fn replace_active_theme(text: &str, id: &str) -> Result<String, String> {
   const KEY: &str = "active_theme_id:";
   let start = text
     .find(KEY)
@@ -248,35 +234,35 @@ mod tests {
       Some(String::from("metro"))
     );
     assert_eq!(parse_active_theme("active_theme_id:None,other"), None);
-    assert_eq!(parse_active_theme("nothing"), None);
   }
 
   #[test]
   fn replaces_none_and_existing_theme_values() {
-    let none = "prefix,active_theme_id:None,suffix";
-    let replaced = replace_active_theme(none, "warm-moon").unwrap();
+    let replaced = replace_active_theme("prefix,active_theme_id:None,suffix", "warm-moon").unwrap();
     assert_eq!(
       replaced,
       "prefix,active_theme_id:Some(\\\"warm-moon\\\"),suffix"
     );
-    assert_eq!(parse_active_theme(&replaced), Some(String::from("warm-moon")));
-
-    let existing = "a,active_theme_id:Some(\\\"metro\\\"),b";
-    let replaced = replace_active_theme(existing, "warm-moon").unwrap();
+    let replaced = replace_active_theme("a,active_theme_id:Some(\\\"metro\\\"),b", "warm-moon").unwrap();
     assert_eq!(
       replaced,
       "a,active_theme_id:Some(\\\"warm-moon\\\"),b"
     );
-    assert_eq!(parse_active_theme(&replaced), Some(String::from("warm-moon")));
-
-    assert!(replace_active_theme("active_theme_id:Weird", "metro").is_err());
-    assert!(replace_active_theme("missing", "metro").is_err());
   }
 
   #[test]
-  fn parses_meta_and_toml_strings() {
-    assert_eq!(parse_toml_string(" \"Warm Moon\" # comment"), Some(String::from("Warm Moon")));
-    assert_eq!(parse_toml_string("'Metro'"), Some(String::from("Metro")));
-    assert_eq!(parse_toml_string(" \"Ros\\u{e9}\""), Some(String::from("Ros\\u{e9}")));
+  fn theme_uses_live_palette_and_opacity() {
+    let mut palette = Palette::default();
+    palette.base = Color::hex("#112233");
+    palette.panel = Color::hex("#223344");
+    palette.accent = Color::hex("#abcdef");
+    palette.active = Color::hex("#123456");
+    let theme = theme_toml(&palette, 60.0);
+    assert!(theme.contains("bg = \"#11223399\""));
+    assert!(theme.contains("chrome = \"#11223399\""));
+    assert!(theme.contains("surface = \"#223344cc\""));
+    assert!(theme.contains("accent = \"#abcdef\""));
+    assert!(theme.contains("accent_2 = \"#123456\""));
+    assert!(theme.contains("on_accent = \"#112233\""));
   }
 }

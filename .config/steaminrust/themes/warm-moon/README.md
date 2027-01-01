@@ -7,8 +7,11 @@ Rosé Pine Moon palette matching the Warm Moon Hyprland desktop.
 - Border: `#56526e`
 - Text: `#e0def4`
 - Muted: `#908caa`
-- Accent: `#f6c177` (gold) / `#c4a7e7` (iris)
-- Shell opacity: 60% via translucent theme colors (`#23213699`)
+
+The `theme.toml` colors are generated automatically from Warm Moon's live
+palette and opacity by `aurora::sync_theme` in the Warm Moon shell. Palette,
+theme preset and opacity changes in Warm Moon Settings are written to this
+theme; Aurora's theme hot reload is enabled so it updates live when running.
 
 `layout.toml` provides a library-only layout with transparent left and center
 panels. Aurora's outer shell background shows through both, so the library

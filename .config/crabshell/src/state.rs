@@ -130,7 +130,7 @@ pub fn toggle_control(cx: &Cx, tab: ControlTab) {
 }
 
 /// Opens the Settings panel on `tab` (0 Apps, 1 Appearance, 2 Animation,
-/// 3 Bar, 4 Theme, 5 Icons, 6 Cursor, 7 Aurora, 8 Wallpaper).
+/// 3 Bar, 4 Theme, 5 Icons, 6 Cursor, 7 Wallpaper).
 pub fn open_settings(cx: &Cx, tab: usize) {
   let sh = shell(cx);
   sh.settings_tab.set(tab);
@@ -191,7 +191,7 @@ pub fn ipc(cx: &Cx) {
       "cc" | "control" => Panel::Control,
       "dash" | "calendar" => Panel::Calendar,
       "picker" | "wallpaper" => {
-        sh.settings_tab.set(8);
+        sh.settings_tab.set(7);
         Panel::Settings
       }
       "settings" => Panel::Settings,
@@ -219,7 +219,7 @@ pub fn ipc(cx: &Cx) {
   });
   // Settings has its own top-level alias.
   cx.ipc("wallpaper", "open", move |_| {
-    sh.settings_tab.set(8);
+    sh.settings_tab.set(7);
     sh.only(Panel::Settings, true);
     Ok(String::new())
   });

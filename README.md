@@ -20,7 +20,7 @@ Gram 3.8.1, greetd 0.10.3.
 | `.config/crabshell/`, `Documents/Github/crabshell/desktops/warm-moon/` | Warm Moon shell crate (installed copy and matching working copy) |
 | `.local/state/warm-moon/state.json` | Saved palette, opacity 60, icon theme, pins, bar/dock settings, wallpaper |
 | `.config/rio/`, `.config/gram/`, `.config/opencode/` | Terminal, editor, and OpenCode configs/themes |
-| `.config/steaminrust/themes/warm-moon/` | Aurora Steam client theme matching Warm Moon (Rosé Pine Moon, 60% translucent) |
+| `.config/steaminrust/themes/warm-moon/` | Aurora Steam client theme auto-synced from Warm Moon palette/opacity (Rosé Pine Moon) |
 | `.config/gtk-3.0/`, `.config/gtk-4.0/`, `.local/share/themes/WarmMoon/` | GTK settings and generated file-picker theme |
 | `.config/fish/`, `.config/oh-my-posh/` | Fish shell and prompt config |
 | `.local/share/applications/`, `.local/share/icons/hicolor/` | Desktop entries and custom `moonarch-*` icons |
