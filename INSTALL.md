@@ -222,6 +222,9 @@ The greeter's console preparation only changes palette entry 0 (background) to
 `Ctrl+Alt+F2` through `Ctrl+Alt+F6` show normal, readable getty prompts. `Ctrl+Alt+F1`
 returns to the greeter on tty1. (The kernel console palette is global across VTs, so
 setting every entry to `#232136` made the other TTYs appear completely blank.)
+The session wrapper sends sway/greeter stdout/stderr to the journal (tag
+`warm-moon-greeter`) and clears tty1 again after sway exits, so no console log text
+flashes between the greeter and Hyprland.
 
 ## 4. Finish desktop integration
 

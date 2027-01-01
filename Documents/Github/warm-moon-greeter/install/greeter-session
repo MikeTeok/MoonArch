@@ -3,10 +3,24 @@
 # terminal. Prepare tty1 (Rosé Pine Moon base background, cleared screen,
 # hidden cursor) before sway takes over, so the hand-off to Hyprland never
 # flashes a black text console. The kernel console palette is global, so the
-# remaining palette entries keep their standard colours for tty2-tty6. Sway's
-# `exec` detaches commands from the tty, so the greeter itself cannot reliably
-# do this once sway is running.
-if /usr/local/bin/warm-moon-greeter --prepare-console; then
+# remaining palette entries keep their standard colours for tty2-tty6.
+#
+# Sway and the greeter inherit this script's stdout/stderr. Send those to the
+# journal instead of tty1 so their log lines can't become visible console text
+# during the handoff, and clear tty1 once more after sway exits before greetd
+# starts the Hyprland session.
+prepare_console() {
+  /usr/local/bin/warm-moon-greeter --prepare-console >/dev/null 2>&1
+}
+
+if prepare_console; then
   export WARM_MOON_CONSOLE_READY=1
 fi
-exec sway -c /etc/greetd/sway-config
+
+if command -v systemd-cat >/dev/null 2>&1; then
+  systemd-cat -t warm-moon-greeter sway -c /etc/greetd/sway-config
+else
+  sway -c /etc/greetd/sway-config >/dev/null 2>&1
+fi
+
+prepare_console || true
