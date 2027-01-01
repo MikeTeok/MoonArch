@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "language": "en",
+  "theme": "warm_moon",
+  "hotkeys": {
+    "capture": "f12",
+    "capture_fallback": "Ctrl+Alt+C",
+    "session_toggle": "Ctrl+Impr Pant",
+    "session_finish": "Ctrl+Mayús+Impr Pant",
+    "save_batch": "Ctrl+Mayús+S"
+  },
+  "history_retention": {
+    "max_age_days": null,
+    "max_entries": null,
+    "max_total_mb": null,
+    "keep_latest": 0
+  },
+  "auto_hide_panel": false,
+  "capture_sound": true,
+  "keep_hdr_original": false,
+  "printscreen_previous": null,
+  "printscreen_was_present": false,
+  "printscreen_backup_active": false,
+  "printscreen_written_value": null,
+  "printscreen_origin": null,
+  "printscreen_changed_at": null,
+  "printscreen_last_change": null
+}

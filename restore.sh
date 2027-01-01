@@ -28,6 +28,9 @@ copy_tree Documents/Github/cajonera
 if [ -f "$HOME/.local/share/applications/cajonera.desktop" ]; then
   sed -i "s#/home/miketeok/#${HOME}/#g" "$HOME/.local/share/applications/cajonera.desktop"
 fi
+if [ -f "$HOME/.local/share/applications/com.capturador.Capturador.desktop" ]; then
+  sed -i "s#/home/miketeok/#${HOME}/#g" "$HOME/.local/share/applications/com.capturador.Capturador.desktop"
+fi
 if [ -f "$HOME/.local/state/warm-moon/state.json" ]; then
   sed -i "s#/home/miketeok/#${HOME}/#g" "$HOME/.local/state/warm-moon/state.json"
 fi

@@ -155,7 +155,7 @@ transparent corners of native popup menus.
 Fork: `https://github.com/MikeTeok/capturador` (proper fork of
 `https://github.com/javicordero/capturador`, default branch `main`, `origin` = fork,
 `upstream` = upstream). The fork adds Warm Moon synchronization and English UI fixes on
-top of upstream commit `5cbf06d`, in commits `7775119`, `481da6b`, `acc2ca6`, `415c2d9` and `ac88f70`.
+top of upstream commit `5cbf06d`, in commits `7775119`, `481da6b`, `acc2ca6`, `415c2d9`, `ac88f70` and `cb7840d`.
 
 `Documents/Github/capturador/` is not a full checkout; it contains only the files
 changed/added at their real paths plus `warm-moon.patch` (tracked-file diff; the new
@@ -172,10 +172,18 @@ alpha 0.60) is applied as real window transparency on the panel, HUD, gallery, S
 toast and pinned-capture bar, while Light and Dark remain explicit opaque alternatives.
 Hardcoded Spanish UI strings in the gallery, save dialogs/messages, pinned-capture and
 startup notices, plus shortcut key names (`Impr Pant` → `Print Screen`, `Mayús` →
-`Shift`, etc.) are localized to English. Bare F1–F24 shortcuts (such as F12) are accepted as global shortcuts, and shortcut recording/validation notices are localized to English. On Hyprland Wayland, region capture uses `grim` plus Capturador's own fullscreen Rune overlay instead of the xdg-desktop-portal share picker; Window/Monitor/Primary/Desktop use `hyprctl` + `grim`, and scroll capture is disabled for now. Other Wayland desktops keep the portal fallback. Other Wayland desktops keep the portal fallback. Linux user-visible messages (including show-in-folder fallback logs), the tray menu/tooltip and shortcut recording notices are English; the Hyprland config has a `capturador-no-anim` window rule so the panel disappears instantly before `grim` captures the desktop. Tests (`cargo test`, 1133 passed), `cargo check`
-and `cargo build --release` were verified from source; no installed Capturador binary or
-desktop entry was changed. A Capturador process started before `481da6b` must be
-restarted to pick up the new build.
+`Shift`, etc.) are localized to English. Bare F1–F24 shortcuts (such as F12) are accepted as global shortcuts, and shortcut recording/validation notices are localized to English. On Hyprland Wayland, region capture uses `grim` plus Capturador's own fullscreen Rune overlay instead of the xdg-desktop-portal share picker; Window/Monitor/Primary/Desktop use `hyprctl` + `grim`, and scroll capture is disabled for now. Other Wayland desktops keep the portal fallback. Linux user-visible messages (including show-in-folder fallback logs), the tray menu/tooltip and shortcut recording notices are English; the Hyprland config has a `capturador-no-anim` window rule so the panel disappears instantly before `grim` captures the desktop. Tests (`cargo test`, 1134 passed), `cargo check`
+and `cargo build --release` were verified from source. The current release build is
+installed at `~/.local/bin/capturador` (not backed up), with the matching
+`~/.local/share/applications/com.capturador.Capturador.desktop` (`Exec` absolute) and
+hicolor icon; the desktop entry is required so `xdg-desktop-portal` resolves the
+`com.capturador.Capturador` app id during Wayland `GlobalShortcuts` registration.
+Hyprland's `GlobalShortcuts` portal ignores the trigger sent by apps, so Hyprland binds
+the portal ids explicitly: `F12` → `com.capturador.Capturador:capture`,
+`Ctrl+Print` → `session-toggle`, `Ctrl+Shift+Print` → `session-finish`, and
+`Ctrl+Shift+S` → `save-batch`. The saved `capture` preference is `f12`. If the shortcut
+is changed later in Capturador Settings, update the matching Hyprland global bind.
+A Capturador process started before this build must be restarted to pick it up.
 
 ### Rio, Gram, OpenCode
 
