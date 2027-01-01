@@ -41,6 +41,7 @@ intentionally excluded.
 | `.local/share/applications/cajonera.desktop` | Installed desktop entry (absolute Exec path) |
 | `.local/share/icons/hicolor/` | Installed Cajonera PNG/SVG icons |
 | `Documents/Github/cajonera/` | Cajonera **overlay only**: all modified/new source files + `warm-moon.patch` |
+| `Documents/Github/capturador/` | Capturador **fork overlay only**: all modified/new source files + `warm-moon.patch` |
 | `Documents/Github/warm-moon-greeter/` | Complete greeter source, assets, installer, and `install/` configs |
 | `.config/fish/config.fish`, `.config/fish/themes/Rosé Pine Moon.theme` | Fish startup and palette |
 | `.config/oh-my-posh/easy-term.omp.json` | Rosé Pine Moon Oh My Posh prompt |
@@ -148,6 +149,28 @@ square-bottom mask and feet swap together instead of springing or fading as sepa
 shapes. The menu surface suppresses Rune's default focus ring because individual menu
 rows draw their own focus; this keeps a sharp blue ring from showing through the
 transparent corners of native popup menus.
+
+### Capturador
+
+Fork: `https://github.com/MikeTeok/capturador` (proper fork of
+`https://github.com/javicordero/capturador`, default branch `main`, `origin` = fork,
+`upstream` = upstream). The fork adds a `warm_moon` theme on top of upstream commit
+`5cbf06d` in commit `7775119 Add Warm Moon theme integration`.
+
+`Documents/Github/capturador/` is not a full checkout; it contains only the files
+changed/added at their real paths plus `warm-moon.patch` (tracked-file diff; the new
+`src/warm_moon.rs` is included in the overlay and excluded from the patch).
+
+The Warm Moon theme is selectable in Ajustes → General → Tema → **Warm Moon** (stable
+code `warm_moon`) and reads `warm-moon preferences.palette` and `opacity` from
+`~/.local/state/warm-moon/state.json` (`$XDG_STATE_HOME/warm-moon/state.json`). The
+eleven Warm Moon roles map onto Capturador's semantic `Palette` tokens; the panel,
+Ajustes, gallery, session HUD, floating notice, pinned capture bar and scroll-capture
+overlay all use the live palette. While Warm Moon is active, the panel/settings/gallery
+polls refresh the state file and repaint all windows; Capturador windows remain opaque
+by design, with opacity only feeding the internal `window_tint` token. Tests, clippy
+and release build were verified from source; no installed Capturador binary or desktop
+entry was changed.
 
 ### Rio, Gram, OpenCode
 

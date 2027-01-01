@@ -1,0 +1,1257 @@
+diff --git a/README.es.md b/README.es.md
+index 0b412dd..59bf248 100644
+--- a/README.es.md
++++ b/README.es.md
+@@ -51,6 +51,10 @@
+ - **Compatible con HDR en Windows**: todos los modos de captura, también el scroll, conservan los colores que ves en un monitor HDR y guardan un PNG normal que se ve bien en cualquier sitio. En las capturas de región, ventana, monitor y escritorio puedes guardar además el original HDR sin pérdida (`.jxr`) cuando algo brilla o tiene más color de lo que cabe en SDR: actívalo en **Ajustes → General**.
+ - **Historial local**: recupera capturas anteriores y elige cuánto tiempo y espacio guardar. Todo se queda en tu equipo.
+ 
++## Qué añade esta bifurcación
++
++- **Tema Warm Moon**: Ajustes → General → Tema añade **Warm Moon**, que lee la paleta viva y la opacidad de `~/.local/state/warm-moon/state.json` (`$XDG_STATE_HOME/warm-moon/state.json`). Los cambios de paleta hechos en Ajustes de Warm Moon llegan al panel, Ajustes, galería, indicador de sesión, aviso flotante y capturas fijadas mientras el tema está activo; las ventanas de Capturador siguen siendo opacas por diseño. El código estable guardado es `warm_moon`.
++
+ ## My PC, My Software
+ 
+ <p align="center"><a href="https://mypcmysoftware.com/"><img src="docs/assets/mypc-suite.webp" width="100%" alt="My PC My Software: un ordenador antiguo escribe 4 8 15 16 23 42 en su pantalla"></a></p>
+diff --git a/README.md b/README.md
+index 3342403..5a7e9fb 100644
+--- a/README.md
++++ b/README.md
+@@ -51,6 +51,10 @@
+ - **HDR support on Windows**: every capture mode, scrolling included, keeps the colors you see on an HDR monitor and saves a regular PNG that looks right anywhere. For region, window, monitor and desktop captures you can also keep a lossless HDR original (`.jxr`) when something is brighter or more colorful than SDR allows: turn it on in **Settings → General**.
+ - **Local history**: go back to earlier captures and choose how long and how much space to keep. Everything stays on your computer.
+ 
++## What additional changes in this fork
++
++- **Warm Moon theme**: Settings → General → Theme adds **Warm Moon**, which reads the live palette and opacity from `~/.local/state/warm-moon/state.json` (`$XDG_STATE_HOME/warm-moon/state.json`). Palette changes made in Warm Moon Settings reach the panel, settings, gallery, session HUD, floating notice and pinned captures while the theme is active; Capturador windows stay opaque by design. The stable preference code is `warm_moon`.
++
+ ## My PC, My Software
+ 
+ <p align="center"><a href="https://mypcmysoftware.com/en/"><img src="docs/assets/mypc-suite.webp" width="100%" alt="My PC My Software: a vintage computer typing 4 8 15 16 23 42 on its screen"></a></p>
+diff --git a/docs/ajustes.md b/docs/ajustes.md
+index b625108..d9e338c 100644
+--- a/docs/ajustes.md
++++ b/docs/ajustes.md
+@@ -67,10 +67,14 @@ bandeja del sistema y se reabre desde allí o con su atajo. Se guarda como
+ `auto_hide_panel` y está apagado por defecto.
+ 
+ ### Tema
+-`system` (predeterminado), `light` o `dark`. Se guarda el código estable, no el
+-color resuelto: «sistema» se resuelve en cada arranque consultando el tema de
+-Windows, así que cambiar el tema del sistema se refleja sin tocar Capturador.
+-Un valor ya guardado no se migra. Revertir: elige «Sistema», «Claro» u «Oscuro».
++`system` (predeterminado), `light`, `dark` o `warm_moon`. Se guarda el código
++estable, no el color resuelto: «sistema» se resuelve en cada arranque
++consultando el tema de Windows, así que cambiar el tema del sistema se refleja
++sin tocar Capturador. **Warm Moon** lee la paleta viva y la opacidad de
++`~/.local/state/warm-moon/state.json` (`$XDG_STATE_HOME/warm-moon/state.json`)
++y se actualiza en caliente mientras ese tema está activo; sus ventanas siguen
++siendo opacas por diseño. Un valor ya guardado no se migra. Revertir: elige
++«Sistema», «Claro», «Oscuro» o «Warm Moon».
+ 
+ ### Sonido al capturar
+ Interruptor **activado por defecto**. Reproduce un aviso sonoro breve solo
+diff --git a/src/gallery.rs b/src/gallery.rs
+index bfc044f..a6b4fd7 100644
+--- a/src/gallery.rs
++++ b/src/gallery.rs
+@@ -90,6 +90,7 @@ pub struct Gallery {
+     prune_pending: bool,
+     theme: Theme,
+     language: Language,
++    theme_generation: u64,
+ }
+ 
+ impl Gallery {
+@@ -118,6 +119,7 @@ impl Gallery {
+             prune_pending: false,
+             theme: Theme::Dark,
+             language: Language::Es,
++            theme_generation: crate::warm_moon::current_generation(),
+         }
+     }
+ 
+@@ -132,13 +134,20 @@ impl Gallery {
+         gallery
+     }
+ 
+-    pub(crate) fn apply_appearance(&mut self, theme: Theme, language: Language) -> bool {
+-        if self.theme == theme && self.language == language {
+-            return false;
++    pub(crate) fn apply_appearance(
++        &mut self,
++        theme: Theme,
++        language: Language,
++        generation: u64,
++    ) -> bool {
++        let generation_changed = self.theme_generation != generation;
++        self.theme_generation = generation;
++        let appearance_changed = self.theme != theme || self.language != language;
++        if appearance_changed {
++            self.set_theme(theme);
++            self.set_language(language);
+         }
+-        self.set_theme(theme);
+-        self.set_language(language);
+-        true
++        appearance_changed || generation_changed
+     }
+ 
+     /// Tema de la galería; oscuro por defecto.
+@@ -146,6 +155,15 @@ impl Gallery {
+         self.theme = theme;
+     }
+ 
++    /// Marca la generación de Warm Moon aplicada; `true` si hay que repintar.
++    pub(super) fn apply_theme_generation(&mut self, generation: u64) -> bool {
++        if self.theme_generation == generation {
++            return false;
++        }
++        self.theme_generation = generation;
++        true
++    }
++
+     /// Idioma de los textos de la galería; español por defecto.
+     pub fn set_language(&mut self, language: Language) {
+         if self.language == language {
+diff --git a/src/gallery/thumbnails.rs b/src/gallery/thumbnails.rs
+index 50cd123..ae51e87 100644
+--- a/src/gallery/thumbnails.rs
++++ b/src/gallery/thumbnails.rs
+@@ -12,6 +12,7 @@ use std::{
+ use rune::{ImageCache, Tx, Waker};
+ 
+ use super::{Gallery, Item};
++use crate::preferences::Theme;
+ 
+ /// Máximo borde rasterizado que se pide a Rune por miniatura, en píxeles.
+ pub const THUMB_MAX_PX: u32 = 224;
+@@ -312,6 +313,11 @@ pub fn poll(s: &mut Gallery, _seconds: f64, tx: &mut Tx) -> bool {
+     let mut changed = s.set_window_visible(tx.window_visible());
+     let scale = s.thumbnail_scale;
+     changed |= s.sync_thumbnails(scale);
++    if s.theme == Theme::WarmMoon {
++        tx.wake_after(std::time::Duration::from_millis(500));
++        let generation = crate::warm_moon::refresh();
++        changed |= s.apply_theme_generation(generation);
++    }
+     changed
+ }
+ 
+diff --git a/src/gallery/view.rs b/src/gallery/view.rs
+index 79f10d1..358cc5a 100644
+--- a/src/gallery/view.rs
++++ b/src/gallery/view.rs
+@@ -51,9 +51,9 @@ struct Look {
+ impl Look {
+     /// Rune ya escala puntos: las medidas no se multiplican; solo el hilo se
+     /// corrige para medir un píxel físico.
+-    fn in_points(dark: bool, scale: f32) -> Self {
++    fn in_points_with(palette: Palette, scale: f32) -> Self {
+         Self {
+-            palette: panel_theme::palette(dark),
++            palette,
+             metrics: Metrics::new(1.0),
+             hairline: hairline_points(scale),
+         }
+@@ -186,8 +186,8 @@ fn meta_bucket(created: SystemTime, now: SystemTime) -> u64 {
+ 
+ /// Vista pura: no abre rutas, no prepara miniaturas ni emite acciones.
+ pub fn view(s: &Gallery, cx: &mut Cx<Gallery>) -> El {
+-    let dark = s.is_dark(cx.system_dark());
+-    let look = Look::in_points(dark, cx.env().scale);
++    let palette = panel_theme::palette_for(s.theme, cx.system_dark());
++    let look = Look::in_points_with(palette, cx.env().scale);
+     let p = look.palette;
+     let m = look.metrics;
+     let viewport = cx.window_size();
+diff --git a/src/i18n.rs b/src/i18n.rs
+index 2d0fcdb..ce858c0 100644
+--- a/src/i18n.rs
++++ b/src/i18n.rs
+@@ -977,6 +977,11 @@ pub const LABELS: &[Label] = &[
+         es: "Sistema",
+         en: "System",
+     },
++    Label {
++        key: "theme.warm_moon",
++        es: "Warm Moon",
++        en: "Warm Moon",
++    },
+     Label {
+         key: "toast.capture.help",
+         es: "Clic derecho para seleccionar · Doble clic para abrir · Arrastra para exportar",
+@@ -1135,6 +1140,7 @@ pub fn theme_label(lang: Language, theme: Theme) -> &'static str {
+             Theme::System => "theme.system",
+             Theme::Light => "theme.light",
+             Theme::Dark => "theme.dark",
++            Theme::WarmMoon => "theme.warm_moon",
+         },
+     )
+ }
+diff --git a/src/main.rs b/src/main.rs
+index 01c23ab..67843d4 100644
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -53,6 +53,8 @@ mod panel_theme;
+ mod panel_thumbs;
+ #[cfg(any(windows, target_os = "linux"))]
+ mod panel_view;
++#[cfg(any(windows, target_os = "linux"))]
++mod warm_moon;
+ // Benchmarks headless ignorados por defecto; no entran en el binario.
+ #[cfg(all(test, any(windows, target_os = "linux")))]
+ mod perf_bench;
+diff --git a/src/panel_theme.rs b/src/panel_theme.rs
+index 0257d27..1c592c3 100644
+--- a/src/panel_theme.rs
++++ b/src/panel_theme.rs
+@@ -62,7 +62,7 @@ fn srgb_channel(v: u8) -> f32 {
+ }
+ 
+ /// Construye un [`Color`] opaco a partir de componentes sRGB de 8 bits.
+-fn rgb8(r: u8, g: u8, b: u8) -> Color {
++pub(crate) fn rgb8(r: u8, g: u8, b: u8) -> Color {
+     Color {
+         r: srgb_channel(r),
+         g: srgb_channel(g),
+@@ -195,6 +195,21 @@ pub fn palette(dark: bool) -> Palette {
+     }
+ }
+ 
++/// Paleta que corresponde al tema elegido en Preferencias.
++///
++/// `System` sigue el valor del sistema que ya resolvió Rune; `WarmMoon` usa la
++/// instantánea viva de [`crate::warm_moon`] (actualizada por el anfitrión al
++/// leer el estado de Warm Moon). El resto de temas conserva las paletas
++/// propias de Capturador.
++pub fn palette_for(theme: crate::preferences::Theme, system_dark: bool) -> Palette {
++    match theme {
++        crate::preferences::Theme::Dark => palette(true),
++        crate::preferences::Theme::Light => palette(false),
++        crate::preferences::Theme::System => palette(system_dark),
++        crate::preferences::Theme::WarmMoon => crate::warm_moon::current_palette(),
++    }
++}
++
+ /// Paleta oscura por defecto: casi negro azulado translúcido, superficies
+ /// elevadas, acento rojo y colores semánticos suaves.
+ fn dark_palette() -> Palette {
+@@ -779,4 +794,28 @@ mod tests {
+         assert_ne!(dark.window_opaque, light.window_opaque);
+         assert_ne!(dark.text, light.text);
+     }
++
++    #[test]
++    fn palette_for_routes_each_theme_to_its_palette() {
++        use crate::preferences::Theme;
++        for system_dark in [false, true] {
++            assert_eq!(palette_for(Theme::Dark, system_dark), palette(true));
++            assert_eq!(palette_for(Theme::Light, system_dark), palette(false));
++            assert_eq!(
++                palette_for(Theme::System, system_dark),
++                palette(system_dark)
++            );
++        }
++        let warm = palette_for(Theme::WarmMoon, false);
++        assert_ne!(
++            warm,
++            palette(true),
++            "Warm Moon no reutiliza la paleta oscura"
++        );
++        assert_ne!(
++            warm,
++            palette(false),
++            "Warm Moon no reutiliza la paleta clara"
++        );
++    }
+ }
+diff --git a/src/panel_view.rs b/src/panel_view.rs
+index 410def9..91ba834 100644
+--- a/src/panel_view.rs
++++ b/src/panel_view.rs
+@@ -46,7 +46,7 @@
+ 
+ use crate::{
+     i18n, icons,
+-    panel_theme::{Metrics, palette},
++    panel_theme::{Metrics, palette_for},
+     platform::capture::CaptureMode,
+     ui::State,
+ };
+@@ -138,8 +138,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
+ /// Cuerpo del panel. `notice` llega resuelto para que las pruebas puedan
+ /// renderizar con y sin banda sin consultar el registro.
+ fn panel(s: &State, cx: &mut Cx<State>, notice: Option<PrintScreenNotice>) -> El {
+-    let dark = s.is_dark(cx.system_dark());
+-    let palette = palette(dark);
++    let palette = palette_for(s.preferences.theme, cx.system_dark());
+     let metrics = Metrics::new(1.0);
+     let lang = s.preferences.language;
+     let idle = !s.busy;
+diff --git a/src/pin.rs b/src/pin.rs
+index bcf5128..24e4613 100644
+--- a/src/pin.rs
++++ b/src/pin.rs
+@@ -47,7 +47,7 @@ use std::{
+     sync::{Arc, Mutex, Weak},
+ };
+ 
+-use crate::preferences::Language;
++use crate::preferences::{Language, Theme};
+ use rune::{
+     AppSpec, Color, Cx, Drag, El, Key, KeyEvent, OverlayHandle, OverlayPlacement, Phase, Pixels,
+     SurfaceFit, TextStyle, Tx, WindowHandle, col, el, row, text,
+@@ -1058,6 +1058,8 @@ pub struct Pin {
+     pub window: PinWindow,
+     /// Idioma de las etiquetas de la barra.
+     pub language: Language,
++    /// Tema con el que se pinta la barra (incluye Warm Moon).
++    pub theme: Theme,
+     /// Acciones del hub; si falta (pruebas o `--snap`) «Desfijar» cierra con `Tx`.
+     pub on_action: Option<OnPinAction>,
+ }
+@@ -1068,6 +1070,7 @@ impl Default for Pin {
+             content: None,
+             window: PinWindow::default(),
+             language: Language::default(),
++            theme: Theme::System,
+             on_action: None,
+         }
+     }
+@@ -1089,6 +1092,12 @@ impl Pin {
+         self
+     }
+ 
++    /// Tema con el que se pinta la barra.
++    pub fn with_theme(mut self, theme: Theme) -> Self {
++        self.theme = theme;
++        self
++    }
++
+     /// Callback de acciones del hub.
+     pub fn with_action(mut self, action: OnPinAction) -> Self {
+         self.on_action = Some(action);
+@@ -1240,7 +1249,7 @@ fn toolbar_action(
+ 
+ pub(crate) fn view(s: &Pin, cx: &mut Cx<Pin>) -> El {
+     use crate::{capture_toolbar, i18n, icons, panel_theme};
+-    let palette = panel_theme::palette(cx.system_dark());
++    let palette = panel_theme::palette_for(s.theme, cx.system_dark());
+     let lang = s.language;
+     let original_size = s.content.as_ref().map(PinContent::original_size);
+     let layout = pin_card_layout(original_size, cx.env().scale);
+diff --git a/src/pin_runtime.rs b/src/pin_runtime.rs
+index c1b74d0..d7d24c8 100644
+--- a/src/pin_runtime.rs
++++ b/src/pin_runtime.rs
+@@ -79,7 +79,7 @@ use crate::pin::{
+     MAX_DECODED_PREVIEWS, OnPinAction, Pin, PinCommand, PinContent, PinGeometry, PinOverlaySlot,
+     PinWindow, PreviewCache, handle_key as pin_handle_key, spec as pin_spec, view as pin_view,
+ };
+-use crate::preferences::Language;
++use crate::preferences::{Language, Theme};
+ 
+ /// Prefijo de las claves de ventana fijada (`captura-fijada-<id>`).
+ ///
+@@ -417,6 +417,17 @@ impl<H: 'static> PinHost<H> {
+     /// Como [`Self::open`], con el idioma de la interfaz para las etiquetas
+     /// accesibles de la barra de acciones.
+     pub fn open_with_language(&self, path: impl Into<PathBuf>, language: Language) -> PinId {
++        self.open_with_language_and_theme(path, language, Theme::System)
++    }
++
++    /// Como [`Self::open_with_language`], con el tema activo del panel para
++    /// que la barra fijada siga la misma paleta (incluido Warm Moon).
++    pub fn open_with_language_and_theme(
++        &self,
++        path: impl Into<PathBuf>,
++        language: Language,
++        theme: Theme,
++    ) -> PinId {
+         let path = path.into();
+         let id = self.registry.allocate();
+         let host = self.clone();
+@@ -424,7 +435,7 @@ impl<H: 'static> PinHost<H> {
+         let previews = Arc::clone(&self.previews);
+         let worker = crate::pin::enqueue_decode(&failure_path, move || {
+             match crate::pin::guarded_decode(|| decode_pin(&path, &previews)) {
+-                Ok(content) => host.schedule_open(id, path, content, language),
++                Ok(content) => host.schedule_open(id, path, content, language, theme),
+                 Err(error) => host.report(PinEvent::Failed { id, path, error }),
+             }
+         });
+@@ -443,7 +454,14 @@ impl<H: 'static> PinHost<H> {
+     /// Se puede llamar desde cualquier hilo: `AppHandle::update` ejecuta la
+     /// creación en el hilo de UI y `AppHandle::overlay` encola el overlay para
+     /// el siguiente turno.
+-    fn schedule_open(&self, id: PinId, path: PathBuf, content: PinContent, language: Language) {
++    fn schedule_open(
++        &self,
++        id: PinId,
++        path: PathBuf,
++        content: PinContent,
++        language: Language,
++        theme: Theme,
++    ) {
+         let ui = self.ui.clone();
+         let overlay_ui = self.ui.clone();
+         let events = Arc::clone(&self.events);
+@@ -490,6 +508,7 @@ impl<H: 'static> PinHost<H> {
+             let build = move || {
+                 let state = Pin::with_window(content, overlay_window)
+                     .with_language(language)
++                    .with_theme(theme)
+                     .with_action(on_action);
+                 let mut announced = false;
+                 let spec = OverlaySpec::new(OVERLAY_NAME, surface_size, pin_view)
+diff --git a/src/preferences.rs b/src/preferences.rs
+index 9f85754..d032e79 100644
+--- a/src/preferences.rs
++++ b/src/preferences.rs
+@@ -243,7 +243,7 @@
+ 
+ mod defaults;
+ mod error;
+-mod json;
++pub(crate) mod json;
+ mod model;
+ mod normalize;
+ mod schema;
+diff --git a/src/preferences/json.rs b/src/preferences/json.rs
+index 1e690a4..094ddab 100644
+--- a/src/preferences/json.rs
++++ b/src/preferences/json.rs
+@@ -4,10 +4,10 @@
+ //! reemite), acepta un BOM UTF-8 inicial y limita la profundidad de anidamiento.
+ //! Es la capa interna que usan el esquema y la persistencia.
+ 
+-pub(super) type JsonObject = Vec<(String, Json)>;
++pub(crate) type JsonObject = Vec<(String, Json)>;
+ 
+ #[derive(Clone, Debug, PartialEq, Eq)]
+-pub(super) enum Json {
++pub(crate) enum Json {
+     Null,
+     Bool(bool),
+     /// Número JSON original validado; no se convierte por float y se reemite.
+@@ -22,14 +22,14 @@ pub(super) enum Problem {
+     Corrupt(String),
+     UnsupportedVersion { found: String, supported: u32 },
+ }
+-pub(super) fn obj_get<'a>(object: &'a JsonObject, key: &str) -> Option<&'a Json> {
++pub(crate) fn obj_get<'a>(object: &'a JsonObject, key: &str) -> Option<&'a Json> {
+     object
+         .iter()
+         .find(|(candidate, _)| candidate == key)
+         .map(|(_, value)| value)
+ }
+ 
+-pub(super) fn obj_set(object: &mut JsonObject, key: &str, value: Json) {
++pub(crate) fn obj_set(object: &mut JsonObject, key: &str, value: Json) {
+     if let Some((_, existing)) = object.iter_mut().find(|(candidate, _)| candidate == key) {
+         *existing = value;
+     } else {
+@@ -274,7 +274,7 @@ impl<'a> Parser<'a> {
+ }
+ 
+ impl Json {
+-    pub(super) fn parse(text: &str) -> Result<Self, String> {
++    pub(crate) fn parse(text: &str) -> Result<Self, String> {
+         // Un BOM UTF-8 inicial no forma parte del JSON; se consume una sola vez
+         // para que un archivo guardado por Notepad cargue como válido. El BOM
+         // nunca se reemite: la siguiente escritura sale sin él.
+diff --git a/src/preferences/model.rs b/src/preferences/model.rs
+index 72c444a..d7a1e02 100644
+--- a/src/preferences/model.rs
++++ b/src/preferences/model.rs
+@@ -94,7 +94,7 @@ impl Language {
+     }
+ }
+ 
+-/// Tema visual. Códigos estables en disco: `system` / `light` / `dark`.
++/// Tema visual. Códigos estables en disco: `system` / `light` / `dark` / `warm_moon`.
+ /// El valor por defecto es `system`: seguir el tema de Windows.
+ #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+ pub enum Theme {
+@@ -105,11 +105,13 @@ pub enum Theme {
+     Light,
+     /// Tema oscuro.
+     Dark,
++    /// Paleta viva sincronizada con Warm Moon (Crabshell).
++    WarmMoon,
+ }
+ 
+ impl Theme {
+     /// Todos los temas soportados.
+-    pub const ALL: [Self; 3] = [Self::System, Self::Light, Self::Dark];
++    pub const ALL: [Self; 4] = [Self::System, Self::Light, Self::Dark, Self::WarmMoon];
+ 
+     /// Código estable en disco.
+     pub fn as_str(self) -> &'static str {
+@@ -117,6 +119,7 @@ impl Theme {
+             Self::System => "system",
+             Self::Light => "light",
+             Self::Dark => "dark",
++            Self::WarmMoon => "warm_moon",
+         }
+     }
+ 
+@@ -126,6 +129,7 @@ impl Theme {
+             "system" => Some(Self::System),
+             "light" => Some(Self::Light),
+             "dark" => Some(Self::Dark),
++            "warm_moon" => Some(Self::WarmMoon),
+             _ => None,
+         }
+     }
+@@ -477,7 +481,11 @@ mod tests {
+         assert_eq!(preferences.theme.as_str(), "system");
+         assert_eq!(Theme::Light.as_str(), "light");
+         assert_eq!(Theme::Dark.as_str(), "dark");
+-        assert_eq!(Theme::ALL, [Theme::System, Theme::Light, Theme::Dark]);
++        assert_eq!(Theme::WarmMoon.as_str(), "warm_moon");
++        assert_eq!(
++            Theme::ALL,
++            [Theme::System, Theme::Light, Theme::Dark, Theme::WarmMoon]
++        );
+         assert_eq!(preferences.hotkeys.capture, "Impr Pant");
+         assert_eq!(preferences.hotkeys.capture_fallback, "Ctrl+Alt+C");
+         assert_eq!(
+@@ -513,6 +521,8 @@ mod tests {
+         assert_eq!(Theme::from_code("system"), Some(Theme::System));
+         assert_eq!(Theme::from_code("light"), Some(Theme::Light));
+         assert_eq!(Theme::from_code("dark"), Some(Theme::Dark));
++        assert_eq!(Theme::from_code("warm_moon"), Some(Theme::WarmMoon));
++        assert_eq!(Theme::from_code("warm-moon"), None);
+         assert_eq!(Theme::from_code("claro"), None);
+     }
+ 
+diff --git a/src/preferences/schema.rs b/src/preferences/schema.rs
+index 7867ec4..54a9255 100644
+--- a/src/preferences/schema.rs
++++ b/src/preferences/schema.rs
+@@ -326,12 +326,12 @@ fn extract_known_with_defaults(
+         None => defaults.theme,
+         Some(Json::String(code)) => Theme::from_code(code).ok_or_else(|| {
+             Problem::Corrupt(format!(
+-                "`theme` inválido {code:?}; esperado `system`, `light` o `dark`"
++                "`theme` inválido {code:?}; esperado `system`, `light`, `dark` o `warm_moon`"
+             ))
+         })?,
+         Some(_) => {
+             return Err(Problem::Corrupt(
+-                "`theme` debe ser `system`, `light` o `dark`".into(),
++                "`theme` debe ser `system`, `light`, `dark` o `warm_moon`".into(),
+             ));
+         }
+     };
+diff --git a/src/settings/state.rs b/src/settings/state.rs
+index 6102456..3abbf0a 100644
+--- a/src/settings/state.rs
++++ b/src/settings/state.rs
+@@ -354,6 +354,8 @@ pub struct Settings {
+     /// Atajo Ctrl+Alt pendiente de confirmación porque escribe un carácter en
+     /// la distribución activa (AltGr = Ctrl+Alt).
+     pub(super) altgr_armed: Option<(HotkeyField, String)>,
++    /// Generación de la paleta viva de Warm Moon que pintó la ventana.
++    pub(super) theme_generation: u64,
+ }
+ 
+ impl Default for Settings {
+@@ -388,6 +390,7 @@ impl Settings {
+             printscreen_confirm: None,
+             layout_probe: Arc::new(crate::platform::active_layout_char),
+             altgr_armed: None,
++            theme_generation: crate::warm_moon::current_generation(),
+         }
+     }
+ 
+@@ -396,6 +399,15 @@ impl Settings {
+         &self.prefs
+     }
+ 
++    /// Marca la generación de Warm Moon aplicada; `true` si hay que repintar.
++    pub(crate) fn apply_theme_generation(&mut self, generation: u64) -> bool {
++        if self.theme_generation == generation {
++            return false;
++        }
++        self.theme_generation = generation;
++        true
++    }
++
+     /// Última copia confirmada por el anfitrión.
+     pub fn confirmed(&self) -> &Preferences {
+         &self.confirmed
+diff --git a/src/settings/view.rs b/src/settings/view.rs
+index b6bab0c..34f6781 100644
+--- a/src/settings/view.rs
++++ b/src/settings/view.rs
+@@ -24,6 +24,7 @@ pub fn theme_is_dark(theme: Theme, system_dark: bool) -> bool {
+         Theme::Dark => true,
+         Theme::Light => false,
+         Theme::System => system_dark,
++        Theme::WarmMoon => crate::warm_moon::is_dark(),
+     }
+ }
+ 
+@@ -57,6 +58,15 @@ pub fn theme_scheme(theme: Theme) -> rune::ColorScheme {
+         Theme::Dark => rune::ColorScheme::Dark,
+         Theme::Light => rune::ColorScheme::Light,
+         Theme::System => rune::ColorScheme::System,
++        // Warm Moon no sigue al SO: el marco toma el mismo lado que la paleta
++        // viva para que contenido y barra de título no discrepen.
++        Theme::WarmMoon => {
++            if crate::warm_moon::is_dark() {
++                rune::ColorScheme::Dark
++            } else {
++                rune::ColorScheme::Light
++            }
++        }
+     }
+ }
+ 
+@@ -133,6 +143,17 @@ fn scene_light(s: &mut Settings) {
+     s.status.hotkey_status = "Registro aceptado por Windows: 4/4 atajos.".into();
+ }
+ 
++/// Poll de Ajustes: con el tema Warm Moon activo relee su paleta viva para
++/// repintar la ventana aunque el panel esté oculto en la bandeja.
++fn settings_poll(s: &mut Settings, _seconds: f64, tx: &mut Tx) -> bool {
++    if s.preferences().theme != Theme::WarmMoon {
++        return false;
++    }
++    tx.wake_after(std::time::Duration::from_millis(500));
++    let generation = crate::warm_moon::refresh();
++    s.apply_theme_generation(generation)
++}
++
+ /// Especificación de la ventana de Ajustes.
+ ///
+ /// La vista es la declarativa de crate::settings_view (SET-01); el estado sigue
+@@ -151,6 +172,7 @@ pub fn spec() -> AppSpec<Settings> {
+             ("claro", scene_light),
+         ],
+         on_key: Some(window_key),
++        poll: Some(settings_poll),
+         ..AppSpec::new(
+             "Ajustes de Capturador",
+             (800.0, 640.0),
+diff --git a/src/settings_texts.rs b/src/settings_texts.rs
+index 03f8eca..b350dbd 100644
+--- a/src/settings_texts.rs
++++ b/src/settings_texts.rs
+@@ -197,10 +197,10 @@ pub const TEXTS: &[SettingText] = &[
+         key: "settings.appearance.theme",
+         label_es: "Tema",
+         label_en: "Theme",
+-        hint_es: "Sistema, claro u oscuro.",
+-        hint_en: "System, light or dark.",
+-        detail_es: "Sistema por defecto: sigue el tema de Windows. Se guarda el código estable (system, light o dark) y se resuelve al aplicar; un valor guardado no se migra.",
+-        detail_en: "System by default: follows the Windows theme. The stable code is stored (system, light or dark) and resolved when applied; a saved value is not migrated.",
++        hint_es: "Sistema, claro, oscuro o Warm Moon.",
++        hint_en: "System, light, dark or Warm Moon.",
++        detail_es: "Sistema por defecto: sigue el tema de Windows. Se guarda el código estable (system, light, dark o warm_moon) y se resuelve al aplicar; un valor guardado no se migra.",
++        detail_en: "System by default: follows the Windows theme. The stable code is stored (system, light, dark or warm_moon) and resolved when applied; a saved value is not migrated.",
+     },
+     SettingText {
+         key: "settings.capture.fallback_custom",
+diff --git a/src/settings_view.rs b/src/settings_view.rs
+index 70c9e1c..f8fdea3 100644
+--- a/src/settings_view.rs
++++ b/src/settings_view.rs
+@@ -143,8 +143,8 @@ use rune::{Cursor, Cx, El};
+ /// Es la vista que monta `settings::spec()`; recibe el mismo `Settings` que el
+ /// resto del módulo.
+ pub fn view(s: &Settings, cx: &mut Cx<Settings>) -> El {
+-    let dark = s.is_dark(cx.system_dark());
+-    let look = Look::in_points(dark, cx.env().scale);
++    let palette = crate::panel_theme::palette_for(s.preferences().theme, cx.system_dark());
++    let look = Look::in_points_with(palette, cx.env().scale);
+     let state = SettingsViewState::new(s.section())
+         .with_language(lang_from(s.preferences().language))
+         .with_open_choice(s.open_choice());
+diff --git a/src/settings_view/look.rs b/src/settings_view/look.rs
+index 9540de6..81ab1d8 100644
+--- a/src/settings_view/look.rs
++++ b/src/settings_view/look.rs
+@@ -69,8 +69,13 @@ impl Look {
+     /// Vista Rune: Rune ya escala en puntos, así que las medidas no se
+     /// multiplican; solo el hilo se corrige para medir 1 px físico.
+     pub fn in_points(dark: bool, scale: f32) -> Self {
++        Self::in_points_with(panel_theme::palette(dark), scale)
++    }
++
++    /// Como [`Look::in_points`], con una paleta ya resuelta para el tema activo.
++    pub fn in_points_with(palette: Palette, scale: f32) -> Self {
+         Self {
+-            palette: panel_theme::palette(dark),
++            palette,
+             metrics: Metrics::new(1.0),
+             hairline: hairline_points(scale),
+         }
+@@ -79,8 +84,13 @@ impl Look {
+     /// Render fuera de Rune (pruebas o capturas headless): las medidas se
+     /// escalan con `scale` como haría un monitor de ese DPI.
+     pub fn for_theme(dark: bool, scale: f32) -> Self {
++        Self::for_theme_with(panel_theme::palette(dark), scale)
++    }
++
++    /// Como [`Look::for_theme`], con una paleta ya resuelta para el tema activo.
++    pub fn for_theme_with(palette: Palette, scale: f32) -> Self {
+         Self {
+-            palette: panel_theme::palette(dark),
++            palette,
+             metrics: Metrics::new(scale),
+             hairline: hairline_points(scale),
+         }
+diff --git a/src/settings_view/popup.rs b/src/settings_view/popup.rs
+index e29a9b9..57dcc8a 100644
+--- a/src/settings_view/popup.rs
++++ b/src/settings_view/popup.rs
+@@ -235,13 +235,18 @@ mod tests {
+             en.iter()
+                 .map(|item| item.label.as_str())
+                 .collect::<Vec<_>>(),
+-            vec!["Dark", "Light", "System"]
++            vec!["Dark", "Light", "System", "Warm Moon"]
+         );
+     }
+ 
+     #[test]
+     fn the_open_choice_marks_the_persisted_value() {
+-        for (theme, index) in [(Theme::Dark, 0usize), (Theme::Light, 1), (Theme::System, 2)] {
++        for (theme, index) in [
++            (Theme::Dark, 0usize),
++            (Theme::Light, 1),
++            (Theme::System, 2),
++            (Theme::WarmMoon, 3),
++        ] {
+             let prefs = Preferences {
+                 theme,
+                 ..Preferences::default()
+@@ -287,7 +292,7 @@ mod tests {
+                         && element.text.as_deref() == chosen_row.label.as_deref()
+                 })
+                 .unwrap_or_else(|| panic!("sin texto en la opción {index}"));
+-            let other = (index + 1) % 3;
++            let other = (index + 1) % 4;
+             let other_row = element(&elements, &choice_item_key(&anchor, other));
+             let other_label = elements
+                 .iter()
+@@ -388,7 +393,9 @@ mod tests {
+         for (key, expected) in [
+             (Key::Down, 1usize),
+             (Key::Down, 2),
++            (Key::Down, 3),
+             (Key::Down, 0),
++            (Key::Up, 3),
+             (Key::Up, 2),
+         ] {
+             runtime.key(KeyEvent {
+diff --git a/src/settings_view/texts.rs b/src/settings_view/texts.rs
+index 348aee9..d1d5ac9 100644
+--- a/src/settings_view/texts.rs
++++ b/src/settings_view/texts.rs
+@@ -142,19 +142,24 @@ pub(super) fn language_choice(language: Language) -> (Vec<ChoiceItem>, usize) {
+ }
+ 
+ pub(super) fn theme_choice(theme: Theme, lang: Lang) -> (Vec<ChoiceItem>, usize) {
+-    let (dark, light, system) = match lang {
+-        Lang::Es => ("Oscuro", "Claro", "Sistema"),
+-        Lang::En => ("Dark", "Light", "System"),
++    let (dark, light, system, warm_moon) = match lang {
++        Lang::Es => ("Oscuro", "Claro", "Sistema", "Warm Moon"),
++        Lang::En => ("Dark", "Light", "System", "Warm Moon"),
+     };
+     let items = choices(vec![
+         (dark.to_string(), SettingsAction::SetTheme(Theme::Dark)),
+         (light.to_string(), SettingsAction::SetTheme(Theme::Light)),
+         (system.to_string(), SettingsAction::SetTheme(Theme::System)),
++        (
++            warm_moon.to_string(),
++            SettingsAction::SetTheme(Theme::WarmMoon),
++        ),
+     ]);
+     let selected = match theme {
+         Theme::Dark => 0,
+         Theme::Light => 1,
+         Theme::System => 2,
++        Theme::WarmMoon => 3,
+     };
+     (items, selected)
+ }
+diff --git a/src/toast.rs b/src/toast.rs
+index 00e6ea1..d3d1a56 100644
+--- a/src/toast.rs
++++ b/src/toast.rs
+@@ -253,6 +253,8 @@ pub struct ToastStack {
+     copy_feedback: Option<model::CopyFeedback>,
+     /// Idioma de las etiquetas accesibles y ayudas de las tarjetas.
+     language: Language,
++    /// Generación de la paleta viva de Warm Moon que pintó la pila.
++    theme_generation: u64,
+ }
+ 
+ impl Default for ToastStack {
+diff --git a/src/toast/model.rs b/src/toast/model.rs
+index 005e241..710ca3a 100644
+--- a/src/toast/model.rs
++++ b/src/toast/model.rs
+@@ -149,6 +149,7 @@ impl ToastStack {
+             hovered_card: None,
+             copy_feedback: None,
+             language: Language::default(),
++            theme_generation: crate::warm_moon::current_generation(),
+         }
+     }
+ 
+@@ -177,6 +178,15 @@ impl ToastStack {
+         self.theme
+     }
+ 
++    /// Marca la generación de Warm Moon aplicada; `true` si cambió.
++    pub fn set_theme_generation(&mut self, generation: u64) -> bool {
++        if self.theme_generation == generation {
++            return false;
++        }
++        self.theme_generation = generation;
++        true
++    }
++
+     /// Idioma de las etiquetas accesibles y ayudas de las tarjetas.
+     pub fn set_language(&mut self, language: Language) {
+         self.language = language;
+diff --git a/src/toast/view.rs b/src/toast/view.rs
+index c8aa0f4..ceac1da 100644
+--- a/src/toast/view.rs
++++ b/src/toast/view.rs
+@@ -315,7 +315,7 @@ fn card_view(s: &ToastStack, p: &crate::panel_theme::Palette, card: &Card, index
+ /// tarjetas enseña el escritorio. Si esta raíz volviera a rellenarse con
+ /// `window_opaque`, la pila recuperaría el bloque común detrás de todas.
+ pub fn view(s: &ToastStack, cx: &mut Cx<ToastStack>) -> El {
+-    let palette = crate::panel_theme::palette(s.is_dark(cx.system_dark()));
++    let palette = crate::panel_theme::palette_for(s.theme(), cx.system_dark());
+     let mut list = col()
+         .key("toast-scroll")
+         .w_full()
+diff --git a/src/ui.rs b/src/ui.rs
+index 4725848..4d4469b 100644
+--- a/src/ui.rs
++++ b/src/ui.rs
+@@ -95,6 +95,8 @@ pub struct State {
+     next_busy_op: u64,
+     pub message: String,
+     pub preferences: Preferences,
++    /// Generación de la paleta viva de Warm Moon aplicada al panel.
++    pub(super) theme_generation: u64,
+     shortcuts: [Registration; ACTION_COUNT],
+     /// Worker de captura que posee `busy` ahora mismo; `None` cuando `busy` es
+     /// de otra operación (guardado, portapapeles, historial…). Sirve para no
+diff --git a/src/ui/batch_actions.rs b/src/ui/batch_actions.rs
+index 5d47046..99d4c32 100644
+--- a/src/ui/batch_actions.rs
++++ b/src/ui/batch_actions.rs
+@@ -105,7 +105,11 @@ impl State {
+     }
+     pub(super) fn pin_path(&self, path: PathBuf) {
+         if let Some(pins) = &self.pins {
+-            pins.open_with_language(path.clone(), self.preferences.language);
++            pins.open_with_language_and_theme(
++                path.clone(),
++                self.preferences.language,
++                self.preferences.theme,
++            );
+         }
+         // La fijada sustituye a la previsualización flotante: al pulsar fijar
+         // no debe quedar la misma captura dos veces en pantalla.
+diff --git a/src/ui/capture_flow.rs b/src/ui/capture_flow.rs
+index acc3e20..b055513 100644
+--- a/src/ui/capture_flow.rs
++++ b/src/ui/capture_flow.rs
+@@ -270,6 +270,7 @@ impl State {
+         .into();
+         crate::platform::capture::keep_hdr_original(self.preferences.keep_hdr_original);
+         let store = self.store.clone();
++        let theme = self.preferences.theme;
+         let restore_after_capture = visibility.clone();
+         let restore_on_panic = visibility.clone();
+         let worker = thread::Builder::new()
+@@ -283,7 +284,7 @@ impl State {
+                     // captura no puede verlas y no hace falta otra espera.
+                     #[cfg(target_os = "linux")]
+                     let result = if mode == CaptureMode::Region {
+-                        super::scroll::region(&handle)
++                        super::scroll::region(&handle, theme)
+                     } else {
+                         capture(mode)
+                     };
+diff --git a/src/ui/demo.rs b/src/ui/demo.rs
+index d7c62e0..33a05ee 100644
+--- a/src/ui/demo.rs
++++ b/src/ui/demo.rs
+@@ -109,6 +109,7 @@ impl DemoChoice {
+                     Theme::Dark => 0,
+                     Theme::Light => 1,
+                     Theme::System => 2,
++                    Theme::WarmMoon => 3,
+                 },
+             ),
+             Self::Idioma => (
+@@ -243,11 +244,31 @@ fn panel_setup(s: &mut State, waker: rune::Waker) {
+     s.sync_thumbs();
+ }
+ 
++/// Cada cuánto se consulta el estado de Warm Moon mientras su tema está activo.
++const WARM_MOON_POLL: std::time::Duration = std::time::Duration::from_millis(500);
++
++/// Poll del panel: con el tema Warm Moon activo relee su paleta viva y avisa a
++/// todas las ventanas para que se repinten con los colores nuevos.
++fn panel_poll(s: &mut State, _seconds: f64, tx: &mut Tx) -> bool {
++    if s.preferences.theme != Theme::WarmMoon {
++        return false;
++    }
++    tx.wake_after(WARM_MOON_POLL);
++    let generation = crate::warm_moon::refresh();
++    if generation == s.theme_generation {
++        return false;
++    }
++    s.theme_generation = generation;
++    s.sync_hud();
++    true
++}
++
+ pub fn spec() -> AppSpec<State> {
+     AppSpec {
+         min_size: Some(PANEL_MIN_SIZE),
+         scenes: PANEL_SCENES,
+         setup: Some(panel_setup),
++        poll: Some(panel_poll),
+         on_key: Some(|s, event, tx| {
+             if "ctrl+s"
+                 .parse::<Chord>()
+diff --git a/src/ui/gallery_actions.rs b/src/ui/gallery_actions.rs
+index d34ad0e..47f6fb5 100644
+--- a/src/ui/gallery_actions.rs
++++ b/src/ui/gallery_actions.rs
+@@ -40,8 +40,9 @@ impl State {
+             .collect();
+         let theme = self.preferences.theme;
+         let language = self.preferences.language;
++        let generation = self.theme_generation;
+         gallery.update_if(move |state, _| {
+-            let appearance = state.apply_appearance(theme, language);
++            let appearance = state.apply_appearance(theme, language, generation);
+             state.set_items(items) || appearance
+         });
+     }
+diff --git a/src/ui/run.rs b/src/ui/run.rs
+index 240fdc9..95c8fc3 100644
+--- a/src/ui/run.rs
++++ b/src/ui/run.rs
+@@ -28,6 +28,9 @@ pub fn run() {
+         }
+         startup_mark("capturador.run");
+     }
++    // Carga la paleta viva de Warm Moon antes de crear las ventanas: el
++    // primer fotograma ya usa los colores actuales del escritorio.
++    crate::warm_moon::refresh();
+     // Icono de marca de las ventanas (título, barra de tareas y Alt+Tab). Rune
+     // no carga el icono del ejecutable por sí solo: se le pasa el PNG oficial
+     // embebido (256×256, lienzo cuadrado y vecino más próximo).
+@@ -243,6 +246,7 @@ pub fn run() {
+                 pins: Some(pins),
+                 tray: None,
+                 preferences: loaded,
++                theme_generation: crate::warm_moon::current_generation(),
+                 prefs_path: preferences_path,
+                 live_hotkeys,
+                 shared_preferences: Some(shared_for_state),
+diff --git a/src/ui/scroll.rs b/src/ui/scroll.rs
+index be24f69..ed81b84 100644
+--- a/src/ui/scroll.rs
++++ b/src/ui/scroll.rs
+@@ -5,7 +5,7 @@ use crate::platform::capture::{
+     Region,
+     stitching::{Frame, FrameStitcher, PushOutcome},
+ };
+-use crate::preferences::{self, Language};
++use crate::preferences::{self, Language, Theme};
+ use anyhow::{Context, Result, bail, ensure};
+ use desktop_capture::{Frames, Source, with_sources};
+ use desktop_region::Crop;
+@@ -154,6 +154,7 @@ struct OverlayState {
+     crop: Crop,
+     extension: Extension,
+     send: Sender<Command>,
++    theme: Theme,
+ }
+ 
+ fn close_overlay<T: 'static>(overlay: &OverlayHandle<T>) {
+@@ -252,7 +253,7 @@ fn overlay_view(s: &OverlayState, cx: &mut Cx<OverlayState>) -> El {
+         return col().w_full().h_full();
+     };
+     let (w, h) = cx.window_size();
+-    let theme = crate::panel_theme::palette(cx.system_dark());
++    let theme = crate::panel_theme::palette_for(s.theme, cx.system_dark());
+     let accent = theme.accent;
+     let crop = s.extension.viewport(s.crop);
+     if s.extension.live {
+@@ -417,7 +418,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
+     let Some(c) = &s.scroll else { return col() };
+     let en = s.preferences.language == Language::En;
+     let tr = |es: &'static str, en_text: &'static str| if en { en_text } else { es };
+-    let theme = crate::panel_theme::palette(s.is_dark(cx.system_dark()));
++    let theme = crate::panel_theme::palette_for(s.preferences.theme, cx.system_dark());
+     let accent = theme.accent;
+     let ink = theme.text;
+     let look = theme.look();
+@@ -877,6 +878,7 @@ fn overlay_session(
+     handle: &AppHandle<State>,
+     frames: &mut Frames,
+     remote: &crate::platform::ScrollInjector,
++    theme: Theme,
+ ) -> Result<Option<Region>> {
+     let Some((w, h, mut data)) = frames.first(|| false)? else {
+         return Ok(None);
+@@ -902,6 +904,7 @@ fn overlay_session(
+             },
+             extension: Extension::default(),
+             send,
++            theme,
+         };
+         (selector_spec(display), state)
+     });
+@@ -970,14 +973,14 @@ fn overlay_session(
+     result
+ }
+ 
+-pub(crate) fn region(handle: &AppHandle<State>) -> Result<Option<Region>, String> {
++pub(crate) fn region(handle: &AppHandle<State>, theme: Theme) -> Result<Option<Region>, String> {
+     // X11 nativo: overlay real con auto-scroll por el borde inferior (sin portal).
+     // En Wayland se negocia una sesión conjunta de pantalla y teclado.
+     #[cfg(target_os = "linux")]
+     if let Some(result) = crate::platform::capture::try_x11_scroll() {
+         return result;
+     }
+-    match capture(handle) {
++    match capture(handle, theme) {
+         Err(err) if err.is::<desktop_capture::Unavailable>() || err.is::<OverlayUnavailable>() => {
+             crate::platform::capture::select_region()
+         }
+@@ -985,13 +988,13 @@ pub(crate) fn region(handle: &AppHandle<State>) -> Result<Option<Region>, String
+     }
+ }
+ 
+-fn capture(handle: &AppHandle<State>) -> Result<Option<Region>> {
++fn capture(handle: &AppHandle<State>, theme: Theme) -> Result<Option<Region>> {
+     if crate::platform::session::current().is_wayland()
+         && desktop_capture::require_plugins(&["pipewiresrc", "videoconvert"]).is_ok()
+     {
+         match crate::platform::ScrollInjector::open() {
+             Ok(Some(rd)) if rd.can_scroll() => {
+-                return overlay_session(handle, &mut Frames::start(&rd.pipeline())?, &rd);
++                return overlay_session(handle, &mut Frames::start(&rd.pipeline())?, &rd, theme);
+             }
+             Ok(Some(rd)) => return session(handle, &mut Frames::start(&rd.pipeline())?),
+             Ok(None) => {}
+@@ -1034,7 +1037,7 @@ pub(crate) fn standalone() -> Result<Option<Region>, String> {
+             s.preferences = preferences::load_deferring_cleanup(path).preferences;
+         }
+         std::thread::spawn(move || {
+-            let _ = tx.send(capture(&handle).map_err(|e| format!("{e:#}")));
++            let _ = tx.send(capture(&handle, Theme::System).map_err(|e| format!("{e:#}")));
+             handle.quit();
+         });
+         s
+@@ -1060,6 +1063,7 @@ mod tests {
+             },
+             extension: Extension::default(),
+             send,
++            theme: Theme::System,
+         };
+         let mut rt = rune::Runtime::new(s, overlay_view, (320., 200.), rune::Env::new(false, 1.25));
+         rt.frame(0.);
+@@ -1121,6 +1125,7 @@ mod tests {
+             },
+             extension: Extension::default(),
+             send,
++            theme: Theme::System,
+         };
+         let mut rt =
+             rune::Runtime::new(state, overlay_view, (320., 200.), rune::Env::new(false, 1.));
+@@ -1184,6 +1189,7 @@ mod tests {
+             },
+             extension: Extension::default(),
+             send,
++            theme: Theme::System,
+         };
+         let mut rt = rune::Runtime::new(s, overlay_view, (320., 200.), rune::Env::new(false, 1.));
+         rt.frame(0.);
+@@ -1281,6 +1287,7 @@ mod tests {
+                 },
+                 extension: Extension::default(),
+                 send,
++                theme: Theme::System,
+             };
+             let mut rt =
+                 rune::Runtime::new(state, overlay_view, (320., 200.), rune::Env::new(false, 1.));
+diff --git a/src/ui/session.rs b/src/ui/session.rs
+index f2a9da0..73d1be9 100644
+--- a/src/ui/session.rs
++++ b/src/ui/session.rs
+@@ -32,10 +32,25 @@ fn scheme_needs_update(scheme: rune::ColorScheme) -> bool {
+ 
+ /// Aplica tema e idioma a la pila del aviso y devuelve si algo cambió: el
+ /// `update_if` evita repintar cuando la captura no trae ningún cambio visual.
++#[cfg(test)]
+ fn apply_toast_theme_language(
+     toast: &mut toast::ToastStack,
+     theme: Theme,
+     language: crate::preferences::Language,
++) -> bool {
++    apply_toast_theme_language_at(
++        toast,
++        theme,
++        language,
++        crate::warm_moon::current_generation(),
++    )
++}
++
++fn apply_toast_theme_language_at(
++    toast: &mut toast::ToastStack,
++    theme: Theme,
++    language: crate::preferences::Language,
++    generation: u64,
+ ) -> bool {
+     let theme_changed = toast.theme() != theme;
+     if theme_changed {
+@@ -45,7 +60,8 @@ fn apply_toast_theme_language(
+     if language_changed {
+         toast.set_language(language);
+     }
+-    theme_changed || language_changed
++    let generation_changed = toast.set_theme_generation(generation);
++    theme_changed || language_changed || generation_changed
+ }
+ 
+ /// Margen vertical de la tarjeta de sesión arriba a la derecha.
+@@ -153,6 +169,8 @@ pub struct Hud {
+     pub shortcut: String,
+     pub theme: Theme,
+     pub language: crate::preferences::Language,
++    /// Generación de la paleta viva de Warm Moon aplicada al HUD.
++    pub(super) theme_generation: u64,
+     pub(super) panel: Option<AppHandle<State>>,
+     /// Pulsaciones recibidas del botón «Finalizar sesión»: el panel no es
+     /// inspeccionable en headless, así que las pruebas cuentan la solicitud.
+@@ -167,6 +185,7 @@ impl Default for Hud {
+             shortcut: preferences::DEFAULT_HOTKEY_SESSION_FINISH.into(),
+             theme: Theme::Dark,
+             language: crate::preferences::Language::Es,
++            theme_generation: crate::warm_moon::current_generation(),
+             panel: None,
+             #[cfg(test)]
+             finish_presses: 0,
+@@ -177,12 +196,30 @@ impl Default for Hud {
+ impl Hud {
+     /// Aplica el estado que sincroniza el panel y devuelve si algo cambió:
+     /// con `update_if` la vista del HUD solo se repinta cuando hay algo nuevo.
++    #[cfg(test)]
+     fn apply(
+         &mut self,
+         count: usize,
+         shortcut: String,
+         theme: Theme,
+         language: crate::preferences::Language,
++    ) -> bool {
++        self.apply_generation(
++            count,
++            shortcut,
++            theme,
++            language,
++            crate::warm_moon::current_generation(),
++        )
++    }
++
++    fn apply_generation(
++        &mut self,
++        count: usize,
++        shortcut: String,
++        theme: Theme,
++        language: crate::preferences::Language,
++        generation: u64,
+     ) -> bool {
+         let mut changed = false;
+         if self.count != count {
+@@ -201,6 +238,10 @@ impl Hud {
+             self.language = language;
+             changed = true;
+         }
++        if self.theme_generation != generation {
++            self.theme_generation = generation;
++            changed = true;
++        }
+         changed
+     }
+ 
+@@ -244,17 +285,23 @@ impl State {
+                 window.set_color_scheme(scheme);
+             }
+         }
++        let generation = self.theme_generation;
+         if self.gallery_open
+             && let Some(gallery) = &self.gallery
+         {
+             let theme = self.preferences.theme;
+             let language = self.preferences.language;
+-            gallery.update_if(move |g, _| g.apply_appearance(theme, language));
++            gallery.update_if(move |g, _| g.apply_appearance(theme, language, generation));
+         }
+         if let Some(toast) = &self.toast {
+             let theme = self.preferences.theme;
+             let language = self.preferences.language;
+-            toast.update_if(move |t, _| apply_toast_theme_language(t, theme, language));
++            toast.update_if(move |t, _| {
++                apply_toast_theme_language_at(t, theme, language, generation)
++            });
++        }
++        if let Some(settings) = &self.settings {
++            settings.update_if(move |s, _| s.apply_theme_generation(generation));
+         }
+         if let Some(tray) = &self.tray {
+             tray.set_status(tray_runtime::TrayStatus {
+@@ -267,7 +314,7 @@ impl State {
+         let shortcut = self.session_shortcut_label();
+         let theme = self.preferences.theme;
+         let language = self.preferences.language;
+-        hud.update_if(move |s, _| s.apply(count, shortcut, theme, language));
++        hud.update_if(move |s, _| s.apply_generation(count, shortcut, theme, language, generation));
+     }
+     /// Muestra la tarjeta de sesión solo con sesión activa y fuera de una
+     /// captura; durante la captura la oculta para no tapar la selección.
+@@ -361,9 +408,7 @@ impl State {
+ }
+ 
+ pub fn hud(s: &Hud, cx: &mut Cx<Hud>) -> El {
+-    let palette = crate::panel_theme::palette(
+-        crate::settings::resolve_theme_for(s.theme, cx.system_dark()).dark(),
+-    );
++    let palette = crate::panel_theme::palette_for(s.theme, cx.system_dark());
+     let count = i18n::capture_count(s.language, s.count as u32);
+     let finish = i18n::tr(s.language, "action.finish_session");
+     // El atajo deja de ser texto principal: solo queda en el tooltip accesible
+diff --git a/src/ui/settings_bridge.rs b/src/ui/settings_bridge.rs
+index 2f4d2ad..3bee86e 100644
+--- a/src/ui/settings_bridge.rs
++++ b/src/ui/settings_bridge.rs
+@@ -10,6 +10,9 @@ use std::{
+ };
+ 
+ impl State {
++    /// Decisión única de tema del panel; la pintura usa `palette_for`, que
++    /// comparte el mismo criterio. Se conserva para pruebas y contrato.
++    #[cfg_attr(not(test), allow(dead_code))]
+     pub fn is_dark(&self, system_dark: bool) -> bool {
+         settings::resolve_theme_for(self.preferences.theme, system_dark).dark()
+     }
