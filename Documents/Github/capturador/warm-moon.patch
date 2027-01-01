@@ -51,6 +51,325 @@ index b625108..33b73aa 100644
  
  ### Sonido al capturar
  Interruptor **activado por defecto**. Reproduce un aviso sonoro breve solo
+diff --git a/src/batch.rs b/src/batch.rs
+index a0ce5c0..87e2bf0 100644
+--- a/src/batch.rs
++++ b/src/batch.rs
+@@ -209,7 +209,7 @@ fn clipboard_root(dirs: &platform_paths::XdgDirs) -> Result<PathBuf, String> {
+ impl Store {
+     pub fn new() -> Result<Self, String> {
+         let root = clipboard_root(&platform_paths::XdgDirs::from_env())?;
+-        Self::under(&root).map_err(|e| format!("No se pudo crear el almacén: {e}"))
++        Self::under(&root).map_err(|e| format!("Could not create the batch store: {e}"))
+     }
+ 
+     /// Almacén en una raíz explícita, solo para pruebas de otros módulos.
+@@ -233,7 +233,7 @@ impl Store {
+                 Err(e) => return Err(e),
+             }
+         }
+-        Err(io::Error::other("no se pudo reservar un directorio único"))
++        Err(io::Error::other("could not reserve a unique directory"))
+     }
+ 
+     pub fn record<'a>(
+@@ -247,7 +247,7 @@ impl Store {
+             .ok()
+             .and_then(|n| n.checked_mul(4));
+         if width == 0 || height == 0 || length != Some(rgba.len()) {
+-            return Err("Dimensiones inválidas".into());
++            return Err("Invalid dimensions".into());
+         }
+         self.store_png((width, height), |writer| {
+             crate::platform::capture::encode_pixels(writer, rgba, width, height)
+@@ -274,10 +274,9 @@ impl Store {
+     /// en la cabecera. Un PNG con el contenedor íntegro pero el flujo zlib
+     /// dañado se acepta aquí y fallará al consumirlo.
+     pub fn import_png(&mut self, bytes: &[u8]) -> Result<Capture, String> {
+-        let header = crate::png::parse_png_header(bytes)
+-            .map_err(|error| format!("PNG inválido: {error}"))?;
+-        crate::png::verify_png_container(bytes)
+-            .map_err(|error| format!("PNG inválido: {error}"))?;
++        let header =
++            crate::png::parse_png_header(bytes).map_err(|error| format!("Invalid PNG: {error}"))?;
++        crate::png::verify_png_container(bytes).map_err(|error| format!("Invalid PNG: {error}"))?;
+         let (width, height) = (header.width, header.height);
+         self.store_png((width, height), |writer| {
+             writer.write_all(bytes).map_err(|error| error.to_string())
+@@ -388,7 +387,7 @@ fn add_png_extension(target: &Path) -> Result<PathBuf, String> {
+     }
+     let mut name = target
+         .file_name()
+-        .ok_or("Nombre de archivo inválido")?
++        .ok_or("Invalid file name")?
+         .to_os_string();
+     name.push(".png");
+     Ok(target.with_file_name(name))
+@@ -462,7 +461,7 @@ fn copy_hdr_original(source: &Path, target: &Path) -> io::Result<()> {
+ /// under the same name.
+ pub fn save_one(source: &Path, target: &Path) -> Result<PathBuf, String> {
+     let target = add_png_extension(target)?;
+-    let name = target.file_name().ok_or("Nombre de archivo inválido")?;
++    let name = target.file_name().ok_or("Invalid file name")?;
+     let mut input =
+         BufReader::new(fs::File::open(source).map_err(|e| format!("{}: {e}", source.display()))?);
+     let hdr = Some(crate::platform::capture::hdr_original_path(source)).filter(|p| p.is_file());
+@@ -491,14 +490,14 @@ pub fn save_one(source: &Path, target: &Path) -> Result<PathBuf, String> {
+                 "{}: {e}{}",
+                 path.display(),
+                 cleanup
+-                    .map(|e| format!(" (no se pudo borrar el archivo parcial: {e})"))
++                    .map(|e| format!(" (could not remove the partial file: {e})"))
+                     .unwrap_or_default()
+             ));
+         }
+         if let Some(hdr) = &hdr {
+             copy_hdr_original(hdr, &hdr_path).map_err(|e| {
+                 format!(
+-                    "{}: {e} (el PNG sí se guardó en {})",
++                    "{}: {e} (the PNG was saved to {})",
+                     hdr_path.display(),
+                     path.display()
+                 )
+@@ -506,7 +505,7 @@ pub fn save_one(source: &Path, target: &Path) -> Result<PathBuf, String> {
+         }
+         return Ok(path);
+     }
+-    Err(format!("No hay nombre libre para {}", target.display()))
++    Err(format!("No free name available for {}", target.display()))
+ }
+ 
+ /// Exact outcome of a multi-file save: which copies exist and how many failed.
+@@ -539,9 +538,9 @@ pub fn save_many_report(sources: &[PathBuf], directory: &Path) -> SaveManyReport
+     for source in sources {
+         let Some(name) = source.file_name() else {
+             report.failed += 1;
+-            report.error.get_or_insert_with(|| {
+-                format!("{}: captura sin nombre de archivo", source.display())
+-            });
++            report
++                .error
++                .get_or_insert_with(|| format!("{}: capture has no file name", source.display()));
+             continue;
+         };
+         match save_one(source, &directory.join(name)) {
+@@ -570,12 +569,12 @@ pub fn save_many(sources: &[PathBuf], directory: &Path) -> Result<Vec<PathBuf>,
+     let attempted = saved.len() + failed;
+     let message = if saved.is_empty() {
+         format!(
+-            "No se guardó ningún PNG de {attempted} en {}. {error}",
++            "No PNG from {attempted} was saved to {}. {error}",
+             directory.display()
+         )
+     } else {
+         format!(
+-            "Guardado parcial: {}/{} PNG en {}. {error}",
++            "Partial save: {}/{} PNGs to {}. {error}",
+             saved.len(),
+             attempted,
+             directory.display()
+@@ -928,12 +927,12 @@ mod tests {
+ 
+         // Zero copies written: the wrapper must not claim a partial save.
+         let error = save_many(std::slice::from_ref(&missing), &destination).unwrap_err();
+-        assert!(!error.contains("Guardado parcial"), "{error}");
+-        assert!(error.contains("ningún PNG de 1"), "{error}");
++        assert!(!error.contains("Partial save"), "{error}");
++        assert!(error.contains("No PNG from 1"), "{error}");
+ 
+         // Exact counts when something did get written.
+         let error = save_many(&[missing, source], &destination).unwrap_err();
+-        assert!(error.contains("Guardado parcial: 1/2"), "{error}");
++        assert!(error.contains("Partial save: 1/2"), "{error}");
+         fs::remove_dir_all(&root).unwrap();
+     }
+ 
+diff --git a/src/clipboard/linux.rs b/src/clipboard/linux.rs
+index 2c24894..faa3e80 100644
+--- a/src/clipboard/linux.rs
++++ b/src/clipboard/linux.rs
+@@ -111,12 +111,12 @@ fn path_lines(paths: &[PathBuf]) -> Result<String, String> {
+         }
+         let text = path
+             .to_str()
+-            .ok_or_else(|| "La ruta no es UTF-8 válido".to_string())?;
++            .ok_or_else(|| "The path is not valid UTF-8".to_string())?;
+         if text
+             .chars()
+             .any(|character| matches!(character, '\0' | '\n' | '\r'))
+         {
+-            return Err("Ruta con caracteres no válidos".to_string());
++            return Err("Path contains invalid characters".to_string());
+         }
+         lines.push(text);
+     }
+diff --git a/src/clipboard/unsupported.rs b/src/clipboard/unsupported.rs
+index eb15797..42b687b 100644
+--- a/src/clipboard/unsupported.rs
++++ b/src/clipboard/unsupported.rs
+@@ -20,7 +20,7 @@ pub fn publish(
+     _last: &Path,
+     _expected_sequence: u32,
+ ) -> Result<(), String> {
+-    Err("el portapapeles de este sistema aún no está implementado".to_string())
++    Err("the clipboard is not implemented on this system yet".to_string())
+ }
+ 
+ /// Sin backend de portapapeles no hay nada que serializar.
+@@ -29,7 +29,7 @@ pub fn publish_paths(
+     _paths: &[PathBuf],
+     _expected_sequence: u32,
+ ) -> Result<(), String> {
+-    Err("el portapapeles de este sistema aún no está implementado".to_string())
++    Err("the clipboard is not implemented on this system yet".to_string())
+ }
+ 
+ /// Mantiene el nombre del contrato aunque este host no prepare formatos.
+diff --git a/src/combine.rs b/src/combine.rs
+index 57bf23f..92080ec 100644
+--- a/src/combine.rs
++++ b/src/combine.rs
+@@ -240,7 +240,7 @@ pub fn combine_from_paths(
+     limits: &MemoryLimits,
+ ) -> Result<RgbaImage, String> {
+     if let CombineLayout::Grid { columns: 0 } = layout {
+-        return Err("La cuadrícula necesita al menos una columna".to_string());
++        return Err("The grid needs at least one column".to_string());
+     }
+     if paths.is_empty() {
+         return Err("No hay capturas para combinar".to_string());
+@@ -259,7 +259,7 @@ pub fn combine_from_paths(
+         let size = read_png_dimensions(path)?;
+         check_raster(u64::from(size.0), u64::from(size.1), limits).map_err(|error| {
+             format!(
+-                "La captura «{}» excede los límites: {}",
++                "Capture “{}” exceeds the limits: {}",
+                 path.display(),
+                 describe(&error)
+             )
+@@ -270,12 +270,7 @@ pub fn combine_from_paths(
+     // Validate the combined shape and the peak budget before decoding.
+     let (width, height) = output_shape(&dimensions, layout)
+         .and_then(|(width, height)| check_raster(width, height, limits))
+-        .map_err(|error| {
+-            format!(
+-                "El resultado combinado excede los límites: {}",
+-                describe(&error)
+-            )
+-        })?;
++        .map_err(|error| format!("Combined result exceeds the limits: {}", describe(&error)))?;
+     check_operation_budget(&dimensions, layout, width, height, limits)?;
+ 
+     // Second pass: decode in order, blit and drop, guarding against files
+@@ -300,7 +295,7 @@ fn combine_message(error: CombineError) -> String {
+ 
+ fn changed_size(path: &Path) -> String {
+     format!(
+-        "La captura «{}» cambió de tamaño durante la operación",
++        "Capture “{}” changed size during the operation",
+         path.display()
+     )
+ }
+@@ -319,7 +314,7 @@ fn check_operation_budget(
+     let output = u64::from(width)
+         .checked_mul(u64::from(height))
+         .and_then(|pixels| pixels.checked_mul(4))
+-        .ok_or_else(|| "El cálculo del presupuesto de memoria se desbordó".to_string())?;
++        .ok_or_else(|| "Memory budget calculation overflowed".to_string())?;
+     let bytes = |&(width, height): &(u32, u32)| u64::from(width) * u64::from(height) * 4;
+     let retained = match layout {
+         CombineLayout::Vertical | CombineLayout::Horizontal => {
+@@ -333,10 +328,10 @@ fn check_operation_budget(
+     };
+     let peak = output
+         .checked_add(retained)
+-        .ok_or_else(|| "El cálculo del presupuesto de memoria se desbordó".to_string())?;
++        .ok_or_else(|| "Memory budget calculation overflowed".to_string())?;
+     if peak > limits.max_total_bytes {
+         return Err(format!(
+-            "La operación de combinar necesita hasta {peak} bytes (resultado más entradas retenidas) y supera el presupuesto «max_total_bytes» de {} bytes",
++            "Combining needs up to {peak} bytes (result plus retained inputs) and exceeds the “max_total_bytes” budget of {} bytes",
+             limits.max_total_bytes
+         ));
+     }
+@@ -751,15 +746,15 @@ fn describe(error: &CombineError) -> String {
+             resource,
+             requested,
+             limit,
+-        } => format!("límite «{resource}» superado: {requested} > {limit}"),
++        } => format!("limit “{resource}” exceeded: {requested} > {limit}"),
+         CombineError::InvalidDimensions => {
+-            "dimensiones no válidas (ancho y alto deben ser mayores que cero)".to_string()
++            "invalid dimensions (width and height must be greater than zero)".to_string()
+         }
+-        CombineError::Overflow => "el cálculo de tamaño se desbordó".to_string(),
++        CombineError::Overflow => "size calculation overflowed".to_string(),
+         CombineError::AllocationFailed => {
+             "no hay memoria suficiente para la imagen combinada".to_string()
+         }
+-        CombineError::InvalidOperation(message) => format!("operación no válida: {message}"),
++        CombineError::InvalidOperation(message) => format!("invalid operation: {message}"),
+     }
+ }
+ 
+@@ -1352,7 +1347,7 @@ mod tests {
+         )
+         .unwrap_err();
+         assert!(
+-            error.contains("al menos una columna"),
++            error.contains("at least one column"),
+             "la cuadrícula se valida antes de leer: {error}"
+         );
+ 
+@@ -1412,7 +1407,7 @@ mod tests {
+         let error =
+             combine_from_paths(&[first, second], CombineLayout::Vertical, &limits).unwrap_err();
+         assert!(error.contains("max_pixels"), "{error}");
+-        assert!(error.contains("resultado combinado"), "{error}");
++        assert!(error.contains("Combined result"), "{error}");
+     }
+ 
+     #[test]
+@@ -1494,7 +1489,7 @@ mod tests {
+         )
+         .unwrap_err();
+         assert!(error.contains("max_total_bytes"), "{error}");
+-        assert!(error.contains("presupuesto"), "{error}");
++        assert!(error.contains("budget"), "{error}");
+         assert!(
+             error.contains("48"),
+             "el pico real aparece en el error: {error}"
+diff --git a/src/folder_picker.rs b/src/folder_picker.rs
+index bb34e29..ef189b7 100644
+--- a/src/folder_picker.rs
++++ b/src/folder_picker.rs
+@@ -52,7 +52,7 @@ impl FolderPicker {
+             Some(path) if path.is_dir() => Some(path.to_path_buf()),
+             Some(_) => {
+                 fallback_notice = Some(
+-                    "La carpeta guardada ya no está disponible; se abre otra ubicación.".into(),
++                    "The saved folder is no longer available; opening another location.".into(),
+                 );
+                 navigation_start()
+             }
+@@ -64,7 +64,7 @@ impl FolderPicker {
+             None => {
+                 self.current = None;
+                 self.subfolders.clear();
+-                self.error = Some("No se encontró una carpeta para empezar a navegar.".into());
++                self.error = Some("No folder was found to start browsing.".into());
+             }
+         }
+     }
+@@ -127,7 +127,7 @@ impl FolderPicker {
+         if path.is_dir() {
+             self.navigate_to(path);
+         } else {
+-            self.error = Some("La carpeta dejó de estar disponible.".into());
++            self.error = Some("The folder is no longer available.".into());
+         }
+     }
+ 
 diff --git a/src/gallery.rs b/src/gallery.rs
 index bfc044f..8c35ee0 100644
 --- a/src/gallery.rs
@@ -991,6 +1310,44 @@ index 01c23ab..67843d4 100644
  // Benchmarks headless ignorados por defecto; no entran en el binario.
  #[cfg(all(test, any(windows, target_os = "linux")))]
  mod perf_bench;
+diff --git a/src/naming.rs b/src/naming.rs
+index 305b85b..8d398aa 100644
+--- a/src/naming.rs
++++ b/src/naming.rs
+@@ -318,12 +318,10 @@ fn validate_base_name(name: &str) -> Result<&str, String> {
+             ch.is_control() || matches!(ch, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*')
+         })
+     {
+-        return Err(
+-            "El nombre base de la captura no es un único componente de archivo válido".into(),
+-        );
++        return Err("The capture base name is not a single valid path component".into());
+     }
+     if name.encode_utf16().count() > MAX_NAME_UTF16 {
+-        return Err("El nombre base de la captura supera el límite de 255 unidades UTF-16".into());
++        return Err("The capture base name exceeds the 255 UTF-16 unit limit".into());
+     }
+     Ok(name)
+ }
+@@ -341,7 +339,7 @@ fn validate_filename(mut filename: String) -> Result<String, String> {
+         ch.is_control() || matches!(ch, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*')
+     }) {
+         return Err(format!(
+-            "El nombre contiene el carácter no permitido {forbidden:?}"
++            "The name contains the forbidden character {forbidden:?}"
+         ));
+     }
+     let stem = filename
+@@ -370,8 +368,7 @@ fn validate_filename(mut filename: String) -> Result<String, String> {
+     // Checked on the final name, extension included.
+     if filename.encode_utf16().count() > MAX_NAME_UTF16 {
+         return Err(
+-            "El nombre resultante supera el límite de 255 unidades UTF-16 (extensión incluida)"
+-                .into(),
++            "The resulting name exceeds the 255 UTF-16 unit limit (including extension)".into(),
+         );
+     }
+     Ok(filename)
 diff --git a/src/panel_theme.rs b/src/panel_theme.rs
 index 0257d27..a786da2 100644
 --- a/src/panel_theme.rs
@@ -1224,7 +1581,7 @@ index 57221dd..431c017 100644
              palette.surface
          })
 diff --git a/src/pin.rs b/src/pin.rs
-index bcf5128..24e4613 100644
+index bcf5128..5cfa356 100644
 --- a/src/pin.rs
 +++ b/src/pin.rs
 @@ -47,7 +47,7 @@ use std::{
@@ -1236,6 +1593,22 @@ index bcf5128..24e4613 100644
  use rune::{
      AppSpec, Color, Cx, Drag, El, Key, KeyEvent, OverlayHandle, OverlayPlacement, Phase, Pixels,
      SurfaceFit, TextStyle, Tx, WindowHandle, col, el, row, text,
+@@ -357,13 +357,13 @@ impl PreviewSlot {
+                     slot.land(generation, pixels);
+                 }
+                 Err(error) => {
+-                    eprintln!("pin: no se pudo redecodificar la vista previa: {error}");
++                    eprintln!("pin: could not re-decode the preview: {error}");
+                     slot.abandon(generation);
+                 }
+             }
+         });
+         if let Err(error) = worker {
+-            eprintln!("pin: no se pudo iniciar la redecodificación: {error}");
++            eprintln!("pin: could not start re-decoding: {error}");
+             self.abandon(generation);
+         }
+     }
 @@ -1058,6 +1058,8 @@ pub struct Pin {
      pub window: PinWindow,
      /// Idioma de las etiquetas de la barra.
@@ -1276,7 +1649,7 @@ index bcf5128..24e4613 100644
      let original_size = s.content.as_ref().map(PinContent::original_size);
      let layout = pin_card_layout(original_size, cx.env().scale);
 diff --git a/src/pin_runtime.rs b/src/pin_runtime.rs
-index c1b74d0..d7d24c8 100644
+index c1b74d0..cc8c7a9 100644
 --- a/src/pin_runtime.rs
 +++ b/src/pin_runtime.rs
 @@ -79,7 +79,7 @@ use crate::pin::{
@@ -1288,6 +1661,15 @@ index c1b74d0..d7d24c8 100644
  
  /// Prefijo de las claves de ventana fijada (`captura-fijada-<id>`).
  ///
+@@ -300,7 +300,7 @@ fn pinned_window_with(
+             // El cliente exacto de [`PIN_SIZE`], sin el marco teórico que Rune suma a las
+             // ventanas borderless (SIZE-01). El tamaño pedido por `pin::spec()` no cambia.
+             if let Err(error) = crate::platform::fit_client_size(&handle, PIN_SIZE.0, PIN_SIZE.1) {
+-                eprintln!("pin: no se pudo ajustar el área de cliente: {error}");
++                eprintln!("pin: could not fit the client area: {error}");
+             }
+             slot.attach(handle.clone());
+             created(handle);
 @@ -417,6 +417,17 @@ impl<H: 'static> PinHost<H> {
      /// Como [`Self::open`], con el idioma de la interfaz para las etiquetas
      /// accesibles de la barra de acciones.
@@ -1315,6 +1697,15 @@ index c1b74d0..d7d24c8 100644
                  Err(error) => host.report(PinEvent::Failed { id, path, error }),
              }
          });
+@@ -432,7 +443,7 @@ impl<H: 'static> PinHost<H> {
+             self.report(PinEvent::Failed {
+                 id,
+                 path: failure_path,
+-                error: format!("No se pudo iniciar la decodificación: {error}"),
++                error: format!("Could not start decoding: {error}"),
+             });
+         }
+         id
 @@ -443,7 +454,14 @@ impl<H: 'static> PinHost<H> {
      /// Se puede llamar desde cualquier hilo: `AppHandle::update` ejecuta la
      /// creación en el hilo de UI y `AppHandle::overlay` encola el overlay para
@@ -1339,12 +1730,25 @@ index c1b74d0..d7d24c8 100644
                      .with_action(on_action);
                  let mut announced = false;
                  let spec = OverlaySpec::new(OVERLAY_NAME, surface_size, pin_view)
+diff --git a/src/platform/capture/limits.rs b/src/platform/capture/limits.rs
+index 79ef914..503d68c 100644
+--- a/src/platform/capture/limits.rs
++++ b/src/platform/capture/limits.rs
+@@ -80,7 +80,7 @@ pub(crate) fn check_snapshot_size(width: u32, height: u32) -> Result<(), String>
+     let bytes = (width as usize)
+         .checked_mul(height as usize)
+         .and_then(|n| n.checked_mul(4))
+-        .ok_or("Las dimensiones del escritorio exceden el límite de memoria")?;
++        .ok_or("Desktop dimensions exceed the memory limit")?;
+     if bytes > MAX_SNAPSHOT_BYTES {
+         return Err(format!(
+             "Escritorio virtual demasiado grande para capturarlo ({width} × {height} px)"
 diff --git a/src/platform/capture/linux/hyprland.rs b/src/platform/capture/linux/hyprland.rs
 new file mode 100644
-index 0000000..87610c3
+index 0000000..7176bfd
 --- /dev/null
 +++ b/src/platform/capture/linux/hyprland.rs
-@@ -0,0 +1,287 @@
+@@ -0,0 +1,317 @@
 +//! Captura nativa para Hyprland: `grim` + geometría de `hyprctl`.
 +//!
 +//! Evita el diálogo «Select what to share» del portal ScreenCast para las
@@ -1354,7 +1758,7 @@ index 0000000..87610c3
 +
 +use std::io::Cursor;
 +use std::process::Command;
-+use std::time::Duration;
++use std::time::{Duration, Instant};
 +
 +use image::{DynamicImage, ImageDecoder, codecs::png::PngDecoder};
 +
@@ -1401,7 +1805,7 @@ index 0000000..87610c3
 +
 +fn parse_monitors(value: &Json) -> Result<Vec<Monitor>, String> {
 +    let Json::Array(items) = value else {
-+        return Err("hyprctl no devolvió una lista de monitores.".into());
++        return Err("hyprctl did not return a monitor list.".into());
 +    };
 +    let mut monitors = Vec::new();
 +    for item in items {
@@ -1440,20 +1844,20 @@ index 0000000..87610c3
 +        .arg("-j")
 +        .args(args)
 +        .output()
-+        .map_err(|error| format!("no se pudo ejecutar hyprctl: {error}"))?;
++        .map_err(|error| format!("could not run hyprctl: {error}"))?;
 +    if !output.status.success() {
 +        let stderr = String::from_utf8_lossy(&output.stderr);
-+        return Err(format!("hyprctl falló: {}", stderr.trim()));
++        return Err(format!("hyprctl failed: {}", stderr.trim()));
 +    }
 +    let text = String::from_utf8_lossy(&output.stdout);
-+    Json::parse(&text).map_err(|error| format!("JSON de hyprctl inválido: {error}"))
++    Json::parse(&text).map_err(|error| format!("invalid hyprctl JSON: {error}"))
 +}
 +
 +fn monitors() -> Result<Vec<Monitor>, String> {
 +    let value = run_json(&["monitors"])?;
 +    let monitors = parse_monitors(&value)?;
 +    if monitors.is_empty() {
-+        return Err("Hyprland no informó ningún monitor activo.".into());
++        return Err("Hyprland reported no active monitor.".into());
 +    }
 +    Ok(monitors)
 +}
@@ -1494,20 +1898,20 @@ index 0000000..87610c3
 +    let output = Command::new("grim")
 +        .args(args)
 +        .output()
-+        .map_err(|error| format!("no se pudo ejecutar grim (instala el paquete grim): {error}"))?;
++        .map_err(|error| format!("could not run grim (install the grim package): {error}"))?;
 +    if !output.status.success() {
 +        let stderr = String::from_utf8_lossy(&output.stderr);
-+        return Err(format!("grim falló: {}", stderr.trim()));
++        return Err(format!("grim failed: {}", stderr.trim()));
 +    }
 +    decode_png(&output.stdout)
 +}
 +
 +fn decode_png(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>), String> {
 +    let decoder = PngDecoder::new(Cursor::new(bytes))
-+        .map_err(|error| format!("PNG de grim inválido: {error}"))?;
++        .map_err(|error| format!("invalid grim PNG: {error}"))?;
 +    let (width, height) = decoder.dimensions();
 +    let rgba = DynamicImage::from_decoder(decoder)
-+        .map_err(|error| format!("no se pudo leer el PNG de grim: {error}"))?
++        .map_err(|error| format!("could not read grim PNG: {error}"))?
 +        .into_rgba8()
 +        .into_raw();
 +    Ok((width, height, rgba))
@@ -1528,7 +1932,7 @@ index 0000000..87610c3
 +fn active_window_geometry() -> Result<(i32, i32, i32, i32), String> {
 +    let value = run_json(&["activewindow"])?;
 +    let Json::Object(object) = value else {
-+        return Err("Hyprland no devolvió la ventana activa.".into());
++        return Err("Hyprland did not return the active window.".into());
 +    };
 +    let pair = |key: &str| -> Option<(i32, i32)> {
 +        let Json::Array(items) = obj_get(&object, key)? else {
@@ -1541,10 +1945,10 @@ index 0000000..87610c3
 +        let b = number(&items[1])?;
 +        Some((a.round() as i32, b.round() as i32))
 +    };
-+    let (x, y) = pair("at").ok_or("La ventana activa no tiene posición.")?;
-+    let (width, height) = pair("size").ok_or("La ventana activa no tiene tamaño.")?;
++    let (x, y) = pair("at").ok_or("The active window has no position.")?;
++    let (width, height) = pair("size").ok_or("The active window has no size.")?;
 +    if width <= 0 || height <= 0 {
-+        return Err("La ventana activa no tiene un tamaño válido.".into());
++        return Err("The active window has no valid size.".into());
 +    }
 +    Ok((x, y, width, height))
 +}
@@ -1558,10 +1962,41 @@ index 0000000..87610c3
 +    }
 +}
 +
-+/// Deja que el bucle de UI de Rune oculte el panel antes de que `grim` lea el
-+/// escritorio. `hide_now` en Wayland es una petición asíncrona al compositor.
++fn own_windows_visible() -> Option<bool> {
++    let value = run_json(&["clients"]).ok()?;
++    let Json::Array(items) = value else {
++        return None;
++    };
++    let pid = f64::from(std::process::id());
++    let mut visible = false;
++    for item in &items {
++        let Json::Object(object) = item else {
++            continue;
++        };
++        let ours = object_number(object, "pid").is_some_and(|value| (value - pid).abs() < 0.5);
++        if !ours {
++            continue;
++        }
++        if bool_value(obj_get(object, "mapped")) || bool_value(obj_get(object, "visible")) {
++            visible = true;
++            break;
++        }
++    }
++    Some(visible)
++}
++
++/// Espera a que el compositor deje de mostrar las ventanas propias antes de
++/// que `grim` lea el escritorio. Con la regla `no_anim` de Hyprland es casi
++/// instantáneo; sin ella espera a que termine el fundido de salida.
 +fn settle_hidden_windows() {
-+    std::thread::sleep(Duration::from_millis(75));
++    let deadline = Instant::now() + Duration::from_millis(1200);
++    loop {
++        if !own_windows_visible().unwrap_or(false) || Instant::now() >= deadline {
++            break;
++        }
++        std::thread::sleep(Duration::from_millis(10));
++    }
++    std::thread::sleep(Duration::from_millis(25));
 +}
 +
 +/// Instantánea del monitor bajo el puntero para el overlay de selección.
@@ -1569,8 +2004,8 @@ index 0000000..87610c3
 +    settle_hidden_windows();
 +    let monitors = monitors()?;
 +    let cursor = cursor_position();
-+    let monitor = monitor_under_pointer(&monitors, cursor)
-+        .ok_or("No hay un monitor activo para capturar.")?;
++    let monitor =
++        monitor_under_pointer(&monitors, cursor).ok_or("No active monitor to capture.")?;
 +    grab_output(Some(&monitor.name))
 +}
 +
@@ -1586,14 +2021,13 @@ index 0000000..87610c3
 +        CaptureMode::Monitor => {
 +            let monitors = monitors()?;
 +            let cursor = cursor_position();
-+            let monitor = monitor_under_pointer(&monitors, cursor)
-+                .ok_or("No hay un monitor activo para capturar.")?;
++            let monitor =
++                monitor_under_pointer(&monitors, cursor).ok_or("No active monitor to capture.")?;
 +            grab_output(Some(&monitor.name))?
 +        }
 +        CaptureMode::Primary => {
 +            let monitors = monitors()?;
-+            let monitor =
-+                focused_monitor(&monitors).ok_or("No hay un monitor principal para capturar.")?;
++            let monitor = focused_monitor(&monitors).ok_or("No primary monitor to capture.")?;
 +            grab_output(Some(&monitor.name))?
 +        }
 +        CaptureMode::Desktop => grab_output(None)?,
@@ -1633,7 +2067,7 @@ index 0000000..87610c3
 +    }
 +}
 diff --git a/src/platform/capture/linux/mod.rs b/src/platform/capture/linux/mod.rs
-index f29ddbb..2836536 100644
+index f29ddbb..deadcb7 100644
 --- a/src/platform/capture/linux/mod.rs
 +++ b/src/platform/capture/linux/mod.rs
 @@ -32,6 +32,8 @@ use super::geometry::{PointI, RectI, clamp_rect, rect_contains_i64, union_rects}
@@ -1670,6 +2104,127 @@ index f29ddbb..2836536 100644
  /// El panel reutiliza su bucle Rune. Este punto de entrada es para la CLI.
  #[cfg(target_os = "linux")]
  pub fn live_capture() -> Result<Option<Region>, String> {
+@@ -488,22 +508,22 @@ pub(crate) fn x11_stride(
+ ) -> Result<usize, String> {
+     if !matches!(bits_per_pixel, 24 | 32) {
+         return Err(format!(
+-            "Profundidad de pantalla no soportada: {bits_per_pixel} bits por píxel"
++            "Unsupported screen depth: {bits_per_pixel} bits per pixel"
+         ));
+     }
+     if scanline_pad == 0 || scanline_pad % 8 != 0 {
+         return Err(format!(
+-            "Alineación de fila X11 no soportada: {scanline_pad} bits"
++            "Unsupported X11 scanline padding: {scanline_pad} bits"
+         ));
+     }
+     let bits = (width as usize)
+         .checked_mul(bits_per_pixel as usize)
+-        .ok_or_else(|| "El ancho de la imagen X11 desborda usize".to_string())?;
++        .ok_or_else(|| "X11 image width overflows usize".to_string())?;
+     let pad = scanline_pad as usize;
+     let padded = bits
+         .div_ceil(pad)
+         .checked_mul(pad)
+-        .ok_or_else(|| "El ancho de la imagen X11 desborda usize".to_string())?;
++        .ok_or_else(|| "X11 image width overflows usize".to_string())?;
+     Ok(padded / 8)
+ }
+ 
+@@ -597,9 +617,7 @@ pub(crate) fn dim_x11_image(
+             }
+             Ok(())
+         }
+-        other => Err(format!(
+-            "Profundidad de pantalla no soportada: {other} bits por píxel"
+-        )),
++        other => Err(format!("Unsupported screen depth: {other} bits per pixel")),
+     }
+ }
+ 
+diff --git a/src/platform/capture/linux/wayland.rs b/src/platform/capture/linux/wayland.rs
+index c301b9b..e34ffc2 100644
+--- a/src/platform/capture/linux/wayland.rs
++++ b/src/platform/capture/linux/wayland.rs
+@@ -23,13 +23,13 @@ pub fn capture(mode: CaptureMode) -> Result<Option<Region>, String> {
+         // El portal no permite elegir una salida por su identificador.
+         CaptureMode::Region | CaptureMode::Monitor | CaptureMode::Primary => true,
+         CaptureMode::Desktop => false,
+-        CaptureMode::Window => return Err("La captura directa de ventana no está disponible en Wayland. Usa Región para abrir el selector del escritorio.".into()),
++        CaptureMode::Window => return Err("Direct window capture is not available on Wayland. Use Region to open the desktop picker.".into()),
+     };
+     let path = future::block_on(future::or(screenshot(interactive), async {
+         async_io::Timer::after(Duration::from_secs(180)).await;
+-        Err("El portal no respondió en tres minutos.".into())
++        Err("The portal did not respond within three minutes.".into())
+     }))
+-    .map_err(|e| format!("Error del portal {SCREENSHOT} de Wayland: {e}"))?;
++    .map_err(|e| format!("Wayland {SCREENSHOT} portal error: {e}"))?;
+     path.map(read_png).transpose()
+ }
+ 
+@@ -71,7 +71,7 @@ async fn screenshot(interactive: bool) -> Result<Option<PathBuf>, Box<dyn std::e
+     let bus = Connection::session().await?;
+     let sender = bus
+         .unique_name()
+-        .ok_or("D-Bus no asignó un nombre de sesión")?;
++        .ok_or("D-Bus did not assign a session name")?;
+     let token = "capturador";
+     let path = request_path(sender.as_str(), token);
+     let request = Proxy::new(
+@@ -90,12 +90,12 @@ async fn screenshot(interactive: bool) -> Result<Option<PathBuf>, Box<dyn std::e
+     ]);
+     let handle: OwnedObjectPath = portal.call("Screenshot", &("", options)).await?;
+     if handle.as_str() != path {
+-        return Err("El portal devolvió un identificador de solicitud inesperado.".into());
++        return Err("The portal returned an unexpected request identifier.".into());
+     }
+     let signal = responses
+         .next()
+         .await
+-        .ok_or("Se cerró la conexión con el portal.")?;
++        .ok_or("The portal connection closed.")?;
+     let (code, results) = signal.body().deserialize::<(u32, Results)>()?;
+     Ok(response(code, results)?)
+ }
+@@ -106,14 +106,14 @@ fn response(code: u32, mut results: Results) -> Result<Option<PathBuf>, String>
+             let uri = results
+                 .remove("uri")
+                 .and_then(|v| String::try_from(v).ok())
+-                .ok_or("Falta la URI de la captura.")?;
++                .ok_or("Missing capture URI.")?;
+             let path = uri
+                 .strip_prefix("file://")
+                 .map(|p| p.strip_prefix("localhost").unwrap_or(p))
+                 .filter(|p| p.starts_with('/') && !p.contains(['?', '#', '\r', '\n']))
+                 .and_then(|p| percent_decode(p.as_bytes()))
+                 .filter(|p| !p.contains(&0))
+-                .ok_or("La URI de la captura no es un archivo local válido.")?;
++                .ok_or("Capture URI is not a valid local file.")?;
+             Ok(Some(OsString::from_vec(path).into()))
+         }
+         1 => Ok(None),
+@@ -121,16 +121,16 @@ fn response(code: u32, mut results: Results) -> Result<Option<PathBuf>, String>
+             .remove("message")
+             .and_then(|v| String::try_from(v).ok())
+             .unwrap_or_else(|| {
+-                format!("El escritorio rechazó la captura o no pudo realizarla (código {code}).")
++                format!("The desktop rejected the capture or could not complete it (code {code}).")
+             })),
+     }
+ }
+ 
+ // La URI puede apuntar a la carpeta Imágenes del usuario: no somos dueños del archivo.
+ fn read_png(path: PathBuf) -> Result<Region, String> {
+-    let error = |e: image::ImageError| format!("No se pudo leer el PNG del portal: {e}");
+-    let file = std::fs::File::open(path)
+-        .map_err(|e| format!("No se pudo abrir la captura del portal: {e}"))?;
++    let error = |e: image::ImageError| format!("Could not read the portal PNG: {e}");
++    let file =
++        std::fs::File::open(path).map_err(|e| format!("Could not open the portal capture: {e}"))?;
+     let decoder = PngDecoder::new(std::io::BufReader::new(file)).map_err(error)?;
+     let (width, height) = decoder.dimensions();
+     check_snapshot_size(width, height)?;
 diff --git a/src/platform/capture/mod.rs b/src/platform/capture/mod.rs
 index 44c916f..4fb4aa0 100644
 --- a/src/platform/capture/mod.rs
@@ -1686,6 +2241,177 @@ index 44c916f..4fb4aa0 100644
  
  // Doble de pruebas y backend de los hosts sin backend propio.
  #[cfg(any(test, all(not(windows), not(target_os = "linux"))))]
+diff --git a/src/platform/capture/pixels.rs b/src/platform/capture/pixels.rs
+index 24a6cb4..16b1c75 100644
+--- a/src/platform/capture/pixels.rs
++++ b/src/platform/capture/pixels.rs
+@@ -215,7 +215,7 @@ pub(crate) fn encode_pixels<W: Write>(
+     use std::borrow::Cow;
+ 
+     if width == 0 || height == 0 {
+-        return Err(format!("PNG: dimensiones inválidas {width}x{height}"));
++        return Err(format!("PNG: invalid dimensions {width}x{height}"));
+     }
+     let expected = (width as usize)
+         .checked_mul(height as usize)
+diff --git a/src/platform/linux/clipboard.rs b/src/platform/linux/clipboard.rs
+index 4b37430..477091d 100644
+--- a/src/platform/linux/clipboard.rs
++++ b/src/platform/linux/clipboard.rs
+@@ -19,7 +19,7 @@ impl ClipboardBlock {
+         fill: impl FnOnce(&mut [u8]) -> Result<(), String>,
+     ) -> Result<Self, String> {
+         if len == 0 {
+-            return Err("Bloque de portapapeles vacío".to_string());
++            return Err("Clipboard block is empty".to_string());
+         }
+         let mut data = vec![0; len];
+         fill(&mut data)?;
+@@ -51,12 +51,12 @@ fn offer(
+             if mime == "image/png" && offer.has_mime("text/uri-list") {
+                 continue;
+             }
+-            return Err(format!("Portapapeles: {mime} supera el límite de Rune"));
++            return Err(format!("Clipboard: {mime} exceeds Rune's limit"));
+         }
+         offer = offer.mime(mime, std::mem::take(&mut block.0));
+     }
+     if offer.is_empty() {
+-        return Err("Sin formatos compatibles".into());
++        return Err("No compatible formats".into());
+     }
+     Ok(offer)
+ }
+diff --git a/src/platform/linux/lifecycle.rs b/src/platform/linux/lifecycle.rs
+index 37e2ff2..8caba02 100644
+--- a/src/platform/linux/lifecycle.rs
++++ b/src/platform/linux/lifecycle.rs
+@@ -26,7 +26,7 @@ pub fn initialize() -> Result<Instance, String> {
+     if rune::single_instance(APP_ID) {
+         Ok(Instance)
+     } else {
+-        Err("Capturador ya está abierto.".to_string())
++        Err("Capturador is already running.".to_string())
+     }
+ }
+ 
+diff --git a/src/platform/linux/naming.rs b/src/platform/linux/naming.rs
+index 2427fdd..a26866a 100644
+--- a/src/platform/linux/naming.rs
++++ b/src/platform/linux/naming.rs
+@@ -50,10 +50,10 @@ fn civil_to_epoch(time: CivilTime) -> Result<i64, String> {
+         || time.day == 0
+         || time.day > days_in_month(time.year, time.month)
+     {
+-        return Err("La fecha de la captura no es válida".to_string());
++        return Err("Invalid capture date".to_string());
+     }
+     if time.hour > 23 || time.minute > 59 || time.second > 59 {
+-        return Err("La hora de la captura no es válida".to_string());
++        return Err("Invalid capture time".to_string());
+     }
+     let days = days_from_civil(time.year, time.month, time.day);
+     days.checked_mul(86_400)
+@@ -62,7 +62,7 @@ fn civil_to_epoch(time: CivilTime) -> Result<i64, String> {
+                 i64::from(time.hour) * 3_600 + i64::from(time.minute) * 60 + i64::from(time.second),
+             )
+         })
+-        .ok_or_else(|| "La fecha de la captura está fuera del rango de Linux".to_string())
++        .ok_or_else(|| "Capture date is out of range for Linux".to_string())
+ }
+ 
+ /// Hora civil local de `utc` en la zona configurada del sistema.
+@@ -72,23 +72,18 @@ fn civil_to_epoch(time: CivilTime) -> Result<i64, String> {
+ /// que el backend Windows.
+ pub fn local_time(utc: CivilTime) -> Result<CivilTime, String> {
+     if !(1601..=9999).contains(&utc.year) {
+-        return Err(
+-            "La fecha de la captura está fuera del rango que Linux puede convertir a hora local"
+-                .to_string(),
+-        );
++        return Err("Capture date is out of range for Linux local time conversion".to_string());
+     }
+     let epoch = civil_to_epoch(utc)?;
+     let seconds: libc::time_t = epoch
+         .try_into()
+-        .map_err(|_| "La fecha de la captura está fuera del rango de Linux".to_string())?;
++        .map_err(|_| "Capture date is out of range for Linux".to_string())?;
+     // SAFETY: `tm` es un valor propio inicializado a cero y `seconds` vive
+     // durante la llamada; localtime_r escribe en `tm` y no retiene punteros.
+     let mut local: libc::tm = unsafe { std::mem::zeroed() };
+     let converted = unsafe { libc::localtime_r(&seconds, &mut local) };
+     if converted.is_null() {
+-        return Err(
+-            "No se pudo convertir la fecha de la captura a la hora local de Linux".to_string(),
+-        );
++        return Err("Could not convert capture date to Linux local time".to_string());
+     }
+     Ok(CivilTime {
+         year: i64::from(local.tm_year) + 1900,
+diff --git a/src/platform/linux/shell.rs b/src/platform/linux/shell.rs
+index 03f4409..0d1d33d 100644
+--- a/src/platform/linux/shell.rs
++++ b/src/platform/linux/shell.rs
+@@ -23,7 +23,7 @@ const FILE_MANAGER_INTERFACE: &str = "org.freedesktop.FileManager1";
+ /// Cada escritorio la esconde en su propio panel; se devuelve un error
+ /// explícito en vez de abrir otra cosa.
+ pub fn open_keyboard_settings_without_window() -> Result<(), String> {
+-    Err("Los ajustes de teclado no tienen una página única en Linux".to_string())
++    Err("Keyboard settings do not have a single page on Linux".to_string())
+ }
+ 
+ /// Abre `path` con la aplicación predeterminada mediante `xdg-open`.
+@@ -45,17 +45,17 @@ pub fn show_in_folder(path: &Path) -> Result<(), String> {
+     let uri = file_uri(path)?;
+     let selected = async_io::block_on(futures_lite::future::or(show_items(&uri), async {
+         async_io::Timer::after(Duration::from_secs(2)).await;
+-        Err("tiempo de espera agotado".to_string())
++        Err("timed out".to_string())
+     }));
+     match selected {
+         Ok(()) => Ok(()),
+         Err(detail) => {
+             eprintln!(
+-                "capturador: mostrar en carpeta sin FileManager1 ({detail}); se abre la carpeta padre"
++                "capturador: show in folder without FileManager1 ({detail}); opening parent folder"
+             );
+             let parent = path
+                 .parent()
+-                .ok_or_else(|| format!("La ruta no tiene carpeta padre: {detail}"))?;
++                .ok_or_else(|| format!("The path has no parent folder: {detail}"))?;
+             launch("xdg-open", parent)
+         }
+     }
+@@ -64,7 +64,7 @@ pub fn show_in_folder(path: &Path) -> Result<(), String> {
+ async fn show_items(uri: &str) -> Result<(), String> {
+     let connection = zbus::Connection::session()
+         .await
+-        .map_err(|error| format!("sin bus de sesión: {error}"))?;
++        .map_err(|error| format!("no session bus: {error}"))?;
+     let proxy = zbus::Proxy::new(
+         &connection,
+         FILE_MANAGER_SERVICE,
+@@ -81,7 +81,7 @@ async fn show_items(uri: &str) -> Result<(), String> {
+ /// URI `file://` de una ruta absoluta, con los bytes no reservados escapados.
+ fn file_uri(path: &Path) -> Result<String, String> {
+     if !path.is_absolute() {
+-        return Err("La ruta no es absoluta".to_string());
++        return Err("The path is not absolute".to_string());
+     }
+     let mut uri = String::from("file://");
+     for byte in path.as_os_str().as_bytes() {
+@@ -113,9 +113,9 @@ fn launch(program: &str, path: &Path) -> Result<(), String> {
+ /// Mensaje de usuario para un fallo de lanzamiento.
+ fn launch_error(program: &str, error: &std::io::Error) -> String {
+     if error.kind() == std::io::ErrorKind::NotFound {
+-        format!("No se encontró {program}: instala xdg-utils.")
++        format!("Could not find {program}: install xdg-utils.")
+     } else {
+-        format!("No se pudo ejecutar {program}: {error}")
++        format!("Could not run {program}: {error}")
+     }
+ }
+ 
 diff --git a/src/preferences.rs b/src/preferences.rs
 index 9f85754..d032e79 100644
 --- a/src/preferences.rs
@@ -2447,6 +3173,78 @@ index 48f9e08..b41ceec 100644
          );
      }
  
+diff --git a/src/startup.rs b/src/startup.rs
+index cf03e7d..c69cb0c 100644
+--- a/src/startup.rs
++++ b/src/startup.rs
+@@ -161,7 +161,7 @@ fn command_line_with(executable: &std::path::Path, background: bool) -> Result<S
+         .to_str()
+         .ok_or("La ruta del ejecutable no es UTF-8")?;
+     if text.is_empty() {
+-        return Err("La ruta del ejecutable está vacía".into());
++        return Err("The executable path is empty".into());
+     }
+     if text.contains('"') {
+         return Err("La ruta del ejecutable contiene comillas".into());
+@@ -193,10 +193,10 @@ fn desktop_exec_with(executable: &Path, background: bool) -> Result<String, Stri
+         .to_str()
+         .ok_or("La ruta del ejecutable no es UTF-8")?;
+     if text.is_empty() {
+-        return Err("La ruta del ejecutable está vacía".into());
++        return Err("The executable path is empty".into());
+     }
+     if text.contains('\n') || text.contains('\r') {
+-        return Err("La ruta del ejecutable contiene un salto de línea".into());
++        return Err("The executable path contains a newline".into());
+     }
+     let needs_quotes = text
+         .chars()
+@@ -379,9 +379,9 @@ fn describe(error: crate::platform::RegistryError) -> String {
+         RegistryError::PathNotFound => "código Win32 3".into(),
+         RegistryError::AccessDenied => "acceso denegado para el usuario actual".into(),
+         RegistryError::WrongType => "el tipo del valor no es el esperado".into(),
+-        RegistryError::Changed => "el valor cambió mientras se leía".into(),
++        RegistryError::Changed => "the value changed while being read".into(),
+         RegistryError::TooLong => "el valor es demasiado largo".into(),
+-        RegistryError::Unsupported => "el registro solo está disponible en Windows".into(),
++        RegistryError::Unsupported => "the registry is only available on Windows".into(),
+         RegistryError::Code(code) => format!("código Win32 {code}"),
+     }
+ }
+@@ -417,13 +417,13 @@ fn read_run_value() -> Result<Option<String>, String> {
+ fn write_run_value(command: &str) -> Result<(), String> {
+     let length = (command.encode_utf16().count() + 1) * 2;
+     if u32::try_from(length).is_err() {
+-        return Err("El comando para el inicio en sesión es demasiado largo".into());
++        return Err("The launch at login command is too long".into());
+     }
+     let key = open_run_key()?;
+     key.write_string(VALUE_NAME, command)
+         .map_err(|error| match error {
+             crate::platform::RegistryError::TooLong => {
+-                "El comando para el inicio en sesión es demasiado largo".into()
++                "The launch at login command is too long".into()
+             }
+             other => format!(
+                 "No se pudo escribir {VALUE_NAME} en HKCU\\{RUN_KEY}: {}",
+@@ -505,7 +505,7 @@ fn delete_autostart(config_dir: &Path) -> Result<(), String> {
+ #[cfg(target_os = "linux")]
+ fn config_root() -> Result<PathBuf, String> {
+     crate::preferences::user_config_dir()
+-        .ok_or_else(|| "No se encontró XDG_CONFIG_HOME ni HOME para el inicio en sesión".to_owned())
++        .ok_or_else(|| "Neither XDG_CONFIG_HOME nor HOME was found for launch at login".to_owned())
+ }
+ 
+ /// En Linux el inicio de sesión es un `.desktop` XDG.
+@@ -527,7 +527,7 @@ fn delete_run_value() -> Result<(), String> {
+ }
+ 
+ #[cfg(not(any(windows, target_os = "linux")))]
+-const NOT_SUPPORTED: &str = "el inicio en sesión no está disponible en esta plataforma";
++const NOT_SUPPORTED: &str = "launch at login is not available on this platform";
+ 
+ /// Sin backend de inicio: se informa sin intentar nada.
+ #[cfg(not(any(windows, target_os = "linux")))]
 diff --git a/src/toast.rs b/src/toast.rs
 index 00e6ea1..d3d1a56 100644
 --- a/src/toast.rs
@@ -2461,9 +3259,18 @@ index 00e6ea1..d3d1a56 100644
  
  impl Default for ToastStack {
 diff --git a/src/toast/model.rs b/src/toast/model.rs
-index 005e241..710ca3a 100644
+index 005e241..c7e5a14 100644
 --- a/src/toast/model.rs
 +++ b/src/toast/model.rs
+@@ -41,7 +41,7 @@ pub enum OpenError {
+ impl std::fmt::Display for OpenError {
+     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+         match self {
+-            Self::Missing => f.write_str("la captura ya no está en disco"),
++            Self::Missing => f.write_str("the capture is no longer on disk"),
+             Self::Failed(detail) => write!(f, "{detail}"),
+         }
+     }
 @@ -149,6 +149,7 @@ impl ToastStack {
              hovered_card: None,
              copy_feedback: None,
@@ -2501,6 +3308,178 @@ index c8aa0f4..ceac1da 100644
      let mut list = col()
          .key("toast-scroll")
          .w_full()
+diff --git a/src/toast/window.rs b/src/toast/window.rs
+index d8fb331..0f26759 100644
+--- a/src/toast/window.rs
++++ b/src/toast/window.rs
+@@ -279,7 +279,7 @@ impl ToastStack {
+                 true
+             }
+             Err(error) => {
+-                eprintln!("aviso: no se pudo ajustar el tamaño: {error}");
++                eprintln!("toast: could not adjust the size: {error}");
+                 false
+             }
+         }
+diff --git a/src/tray_runtime.rs b/src/tray_runtime.rs
+index 943e423..abe1822 100644
+--- a/src/tray_runtime.rs
++++ b/src/tray_runtime.rs
+@@ -80,6 +80,7 @@
+         reason = "API de bandeja ejercitada por las pruebas; la app usa start_full"
+     )
+ )]
++use crate::preferences::Language;
+ use rune::{Tray, TrayEvent, TrayIcon, TrayItem, TraySpec};
+ use std::sync::{
+     Arc, Mutex,
+@@ -113,6 +114,22 @@ pub const LABEL_OPEN_HISTORY: &str = "Abrir historial";
+ /// Etiqueta del elemento de menú que sale de la aplicación de verdad.
+ pub const LABEL_QUIT: &str = "Salir";
+ 
++const LABEL_OPEN_PANEL_EN: &str = "Open panel";
++const LABEL_SESSION_START_EN: &str = "Start session";
++const LABEL_SESSION_STOP_EN: &str = "End session";
++const LABEL_CAPTURE_REGION_EN: &str = "Capture region";
++const LABEL_OPEN_SETTINGS_EN: &str = "Open settings";
++const LABEL_OPEN_HISTORY_EN: &str = "Open history";
++const LABEL_QUIT_EN: &str = "Quit";
++const TOOLTIP_EN: &str = "Capturador — screenshot tool";
++
++fn label(language: Language, es: &'static str, en: &'static str) -> &'static str {
++    match language {
++        Language::Es => es,
++        Language::En => en,
++    }
++}
++
+ /// Id interno del menú para «Abrir panel» (vuelve en [`rune::TrayEvent::Menu`]).
+ pub const ID_OPEN_PANEL: &str = "abrir-panel";
+ 
+@@ -188,6 +205,8 @@ pub struct TrayStatus {
+     pub session_active: bool,
+     /// Capturas en el lote actual (0 si no hay lote).
+     pub captures: usize,
++    /// Idioma de las etiquetas y del tooltip.
++    pub language: Language,
+ }
+ 
+ impl TrayStatus {
+@@ -207,14 +226,25 @@ impl TrayStatus {
+         self.captures = captures;
+         self
+     }
++
++    /// Copia con el idioma de la interfaz.
++    #[allow(dead_code)]
++    pub fn with_language(mut self, language: Language) -> Self {
++        self.language = language;
++        self
++    }
+ }
+ 
+ /// Etiqueta del elemento de sesión según el estado.
+ pub fn session_label(session_active: bool) -> &'static str {
++    session_label_for(session_active, Language::Es)
++}
++
++fn session_label_for(session_active: bool, language: Language) -> &'static str {
+     if session_active {
+-        LABEL_SESSION_STOP
++        label(language, LABEL_SESSION_STOP, LABEL_SESSION_STOP_EN)
+     } else {
+-        LABEL_SESSION_START
++        label(language, LABEL_SESSION_START, LABEL_SESSION_START_EN)
+     }
+ }
+ 
+@@ -225,18 +255,35 @@ pub fn session_label(session_active: bool) -> &'static str {
+ ///   «capturando» cuando no lo está. Windows trunca el tooltip a 128 unidades UTF-16; este
+ ///   formato se mantiene corto incluso con lotes grandes.
+ pub fn tooltip_for(status: &TrayStatus) -> String {
++    let english = matches!(status.language, Language::En);
+     match (status.session_active, status.captures) {
+-        (false, 0) => TOOLTIP.to_owned(),
+-        (true, captures) => format!("Capturador — sesión activa · {}", captures_label(captures)),
+-        (false, captures) => format!("Capturador — {}", captures_label(captures)),
++        (false, 0) => label(status.language, TOOLTIP, TOOLTIP_EN).to_owned(),
++        (true, captures) => {
++            if english {
++                format!(
++                    "Capturador — active session · {}",
++                    captures_label(captures, status.language)
++                )
++            } else {
++                format!(
++                    "Capturador — sesión activa · {}",
++                    captures_label(captures, status.language)
++                )
++            }
++        }
++        (false, captures) => format!("Capturador — {}", captures_label(captures, status.language)),
+     }
+ }
+ 
+ /// «sin capturas» / «1 captura» / «N capturas».
+-fn captures_label(captures: usize) -> String {
++fn captures_label(captures: usize, language: Language) -> String {
++    let english = matches!(language, Language::En);
+     match captures {
++        0 if english => "no captures".to_owned(),
+         0 => "sin capturas".to_owned(),
++        1 if english => "1 capture".to_owned(),
+         1 => "1 captura".to_owned(),
++        other if english => format!("{other} captures"),
+         other => format!("{other} capturas"),
+     }
+ }
+@@ -255,15 +302,31 @@ pub fn menu() -> Vec<TrayItem> {
+ /// Orden: Abrir panel · sesión (etiqueta dinámica) · Capturar región · Ajustes · Historial ·
+ /// Salir, con separadores que agrupan «trabajo» y «salir».
+ pub fn menu_for(status: &TrayStatus) -> Vec<TrayItem> {
++    let language = status.language;
+     vec![
+-        TrayItem::action(ID_OPEN_PANEL, LABEL_OPEN_PANEL),
+-        TrayItem::action(ID_SESSION_TOGGLE, session_label(status.session_active)),
+-        TrayItem::action(ID_CAPTURE_REGION, LABEL_CAPTURE_REGION),
++        TrayItem::action(
++            ID_OPEN_PANEL,
++            label(language, LABEL_OPEN_PANEL, LABEL_OPEN_PANEL_EN),
++        ),
++        TrayItem::action(
++            ID_SESSION_TOGGLE,
++            session_label_for(status.session_active, language),
++        ),
++        TrayItem::action(
++            ID_CAPTURE_REGION,
++            label(language, LABEL_CAPTURE_REGION, LABEL_CAPTURE_REGION_EN),
++        ),
+         TrayItem::Separator,
+-        TrayItem::action(ID_OPEN_SETTINGS, LABEL_OPEN_SETTINGS),
+-        TrayItem::action(ID_OPEN_HISTORY, LABEL_OPEN_HISTORY),
++        TrayItem::action(
++            ID_OPEN_SETTINGS,
++            label(language, LABEL_OPEN_SETTINGS, LABEL_OPEN_SETTINGS_EN),
++        ),
++        TrayItem::action(
++            ID_OPEN_HISTORY,
++            label(language, LABEL_OPEN_HISTORY, LABEL_OPEN_HISTORY_EN),
++        ),
+         TrayItem::Separator,
+-        TrayItem::action(ID_QUIT, LABEL_QUIT),
++        TrayItem::action(ID_QUIT, label(language, LABEL_QUIT, LABEL_QUIT_EN)),
+     ]
+ }
+ 
+@@ -498,7 +561,7 @@ impl TrayHost {
+             .menu(items)
+             .menu_on_primary_click(false);
+         let tray = Tray::new(spec, dispatch)
+-            .map_err(|error| format!("bandeja del sistema no disponible: {error}"))?;
++            .map_err(|error| format!("system tray unavailable: {error}"))?;
+         tray.set_accessibility_label(TOOLTIP);
+         Ok(Self {
+             tray,
 diff --git a/src/ui.rs b/src/ui.rs
 index 4725848..4d4469b 100644
 --- a/src/ui.rs
@@ -2515,9 +3494,27 @@ index 4725848..4d4469b 100644
      /// Worker de captura que posee `busy` ahora mismo; `None` cuando `busy` es
      /// de otra operación (guardado, portapapeles, historial…). Sirve para no
 diff --git a/src/ui/batch_actions.rs b/src/ui/batch_actions.rs
-index 5d47046..c0b2039 100644
+index 5d47046..9d2a6b1 100644
 --- a/src/ui/batch_actions.rs
 +++ b/src/ui/batch_actions.rs
+@@ -13,7 +13,7 @@ struct CombineReport {
+ }
+ 
+ /// Mensaje de fallo cuando el trabajador termina sin entregar su informe.
+-const COMBINE_PANIC: &str = "la operación de combinar terminó inesperadamente";
++const COMBINE_PANIC: &str = "the combine operation ended unexpectedly";
+ 
+ /// Guard RAII del trabajador: si el cuerpo termina sin entregar un informe
+ /// (error no controlado o pánico), el `Drop` entrega un fallo para que `busy`
+@@ -72,7 +72,7 @@ fn combine_into_store(
+     )?;
+     let mut guard = store
+         .lock()
+-        .map_err(|_| "El almacén del lote está bloqueado.".to_string())?;
++        .map_err(|_| "The batch store is locked.".to_string())?;
+     if guard.is_none() {
+         *guard = Some(Store::new()?);
+     }
 @@ -105,7 +105,11 @@ impl State {
      }
      pub(super) fn pin_path(&self, path: PathBuf) {
@@ -2544,6 +3541,15 @@ index 5d47046..c0b2039 100644
              );
              return;
          }
+@@ -544,7 +549,7 @@ mod tests {
+             "el guard RAII debe liberar busy tras el pánico"
+         );
+         assert!(
+-            state.message.contains("inesperadamente"),
++            state.message.to_lowercase().contains("unexpectedly"),
+             "{}",
+             state.message
+         );
 diff --git a/src/ui/capture_flow.rs b/src/ui/capture_flow.rs
 index acc3e20..ee1108b 100644
 --- a/src/ui/capture_flow.rs
@@ -2646,9 +3652,18 @@ index d34ad0e..47f6fb5 100644
          });
      }
 diff --git a/src/ui/history_panel.rs b/src/ui/history_panel.rs
-index 38ed210..67aea7e 100644
+index 38ed210..a701ec7 100644
 --- a/src/ui/history_panel.rs
 +++ b/src/ui/history_panel.rs
+@@ -75,7 +75,7 @@ impl State {
+                     let root = history_root()?;
+                     let mut guard = history
+                         .lock()
+-                        .map_err(|_| "El historial está bloqueado.".to_string())?;
++                        .map_err(|_| "History is locked.".to_string())?;
+                     if guard.is_none() {
+                         *guard = Some(HistoryService::open(&root).map_err(|e| e.to_string())?);
+                     }
 @@ -155,7 +155,13 @@ impl State {
                  }
                  self.history_preview = None;
@@ -2677,6 +3692,15 @@ index 38ed210..67aea7e 100644
              }
          }
          true
+@@ -269,7 +279,7 @@ impl State {
+                     let root = history_root()?;
+                     let mut guard = history
+                         .lock()
+-                        .map_err(|_| "El historial está bloqueado.".to_string())?;
++                        .map_err(|_| "History is locked.".to_string())?;
+                     if guard.is_none() {
+                         *guard = Some(HistoryService::open(&root).map_err(|e| e.to_string())?);
+                     }
 @@ -329,7 +339,13 @@ impl State {
                                      s.publish(crate::clipboard::sequence());
                                  }
@@ -2692,6 +3716,24 @@ index 38ed210..67aea7e 100644
                          }
                          s.sync_settings_status();
                      });
+@@ -372,7 +388,7 @@ impl State {
+                     let root = history_root()?;
+                     let mut guard = history
+                         .lock()
+-                        .map_err(|_| "El historial está bloqueado.".to_string())?;
++                        .map_err(|_| "History is locked.".to_string())?;
+                     if guard.is_none() {
+                         *guard = Some(HistoryService::open(&root).map_err(|e| e.to_string())?);
+                     }
+@@ -469,7 +485,7 @@ impl State {
+                     let root = history_root()?;
+                     let mut guard = history
+                         .lock()
+-                        .map_err(|_| "El historial está bloqueado.".to_string())?;
++                        .map_err(|_| "History is locked.".to_string())?;
+                     if guard.is_none() {
+                         *guard = Some(HistoryService::open(&root).map_err(|e| e.to_string())?);
+                     }
 @@ -502,7 +518,13 @@ impl State {
                                  s.history_entries = entries;
                                  s.history_selected.clear();
@@ -2707,11 +3749,33 @@ index 38ed210..67aea7e 100644
                          }
                          s.sync_settings_status();
                      });
+@@ -532,7 +554,7 @@ fn history_size(bytes: u64) -> String {
+ pub(super) fn history_root() -> Result<PathBuf, String> {
+     preferences::app_data_root()
+         .map(|root| root.join("History"))
+-        .map_err(|error| format!("No se encontró la carpeta del historial: {error}"))
++        .map_err(|error| format!("Could not find the history folder: {error}"))
+ }
+ pub(super) fn preview_history(
+     service: &mut HistoryService,
+diff --git a/src/ui/panel.rs b/src/ui/panel.rs
+index d98466f..0ea773a 100644
+--- a/src/ui/panel.rs
++++ b/src/ui/panel.rs
+@@ -138,7 +138,7 @@ impl State {
+         if let Err(error) =
+             platform::fit_client_size(panel, PANEL_SIZE.0, self.panel_window_height())
+         {
+-            eprintln!("panel: no se pudo ajustar el área de cliente: {error}");
++            eprintln!("panel: could not fit the client area: {error}");
+         }
+         // La región redondeada va en píxeles físicos y no sigue a la ventana:
+         // se reaplica tras cada ajuste de tamaño o de DPI. Es idempotente.
 diff --git a/src/ui/run.rs b/src/ui/run.rs
-index 240fdc9..3e5d4d8 100644
+index 240fdc9..fb7c21e 100644
 --- a/src/ui/run.rs
 +++ b/src/ui/run.rs
-@@ -28,6 +28,9 @@ pub fn run() {
+@@ -28,12 +28,15 @@ pub fn run() {
          }
          startup_mark("capturador.run");
      }
@@ -2721,6 +3785,31 @@ index 240fdc9..3e5d4d8 100644
      // Icono de marca de las ventanas (título, barra de tareas y Alt+Tab). Rune
      // no carga el icono del ejecutable por sí solo: se le pasa el PNG oficial
      // embebido (256×256, lienzo cuadrado y vecino más próximo).
+     if let Err(error) = rune::set_app_icon(include_bytes!("../assets/app-icon-256.png").as_slice())
+     {
+-        eprintln!("capturador: no se pudo aplicar el icono de la aplicación: {error}");
++        eprintln!("capturador: could not apply the application icon: {error}");
+     }
+     rune::run_windows_with(RunOptions::default(), |_| {
+         let startup_started = Instant::now();
+@@ -76,7 +79,7 @@ pub fn run() {
+         };
+         let mut indicator = if hud_overlay.is_none() {
+             let app = App::new(AppSpec::new(
+-                "Sesión de capturas activa",
++                "Active capture session",
+                 HUD_SIZE,
+                 Hud::default,
+                 hud,
+@@ -99,7 +102,7 @@ pub fn run() {
+             setup: Some(gallery::setup),
+             poll: Some(gallery::poll),
+             ..AppSpec::new(
+-                "Capturador · Galería",
++                "Capturador · Gallery",
+                 gallery::WINDOW_SIZE,
+                 || Gallery::new(|_, _| {}),
+                 gallery::view,
 @@ -184,15 +187,28 @@ pub fn run() {
                      ui.update(move |s, tx| s.apply_pin_action(path, command, tx));
                      return;
@@ -2765,6 +3854,34 @@ index 240fdc9..3e5d4d8 100644
                  prefs_path: preferences_path,
                  live_hotkeys,
                  shared_preferences: Some(shared_for_state),
+@@ -311,11 +328,11 @@ pub fn run() {
+                         if let Err(error) =
+                             platform::fit_client_size(&window, HUD_SIZE.0, HUD_SIZE.1)
+                         {
+-                            eprintln!("sesión: no se pudo ajustar el área de cliente: {error}");
++                            eprintln!("session: could not fit the client area: {error}");
+                         }
+                         // Mismo recorte redondeado que el panel, al radio de hud-card.
+                         if let Err(error) = platform::round_window(&window, HUD_WINDOW_RADIUS) {
+-                            eprintln!("sesión: no se pudo redondear la ventana: {error}");
++                            eprintln!("session: could not round the window: {error}");
+                         }
+                         let native = window.clone();
+                         report_hud.update(move |s, _| {
+@@ -338,11 +355,11 @@ pub fn run() {
+                         gallery::WINDOW_SIZE.0,
+                         gallery::WINDOW_SIZE.1,
+                     ) {
+-                        eprintln!("galería: no se pudo ajustar el área de cliente: {error}");
++                        eprintln!("gallery: could not fit the client area: {error}");
+                     }
+                     // El cuadrado exterior de la raíz se recorta a la curva de la tarjeta.
+                     if let Err(error) = platform::round_window(&window, GALLERY_WINDOW_RADIUS) {
+-                        eprintln!("galería: no se pudo redondear la ventana: {error}");
++                        eprintln!("gallery: could not round the window: {error}");
+                     }
+                     let native = window.clone();
+                     gallery_created.update(move |s, _| {
 @@ -358,6 +375,7 @@ pub fn run() {
                      {
                          let mut options = WindowOptions::default();
@@ -2773,6 +3890,24 @@ index 240fdc9..3e5d4d8 100644
                          options.min_size = Some((640.0, 480.0));
                          options
                      }
+@@ -450,7 +468,7 @@ fn finish_startup(
+     // desactiva y una demo no escribe nada.
+     if migrate_startup {
+         if let Err(error) = crate::startup::migrate_legacy() {
+-            eprintln!("inicio automático: no se pudo actualizar la entrada anterior: {error}");
++            eprintln!("autostart: could not update the previous entry: {error}");
+         }
+     }
+     // sync_hud se hace aquí y no en on_created: HUD, galería, aviso y estado
+@@ -494,7 +512,7 @@ fn start_tray(
+     }) {
+         Ok(tray) => Some(tray),
+         Err(error) => {
+-            eprintln!("Bandeja del sistema no disponible: {error}");
++            eprintln!("System tray unavailable: {error}");
+             None
+         }
+     }
 diff --git a/src/ui/save.rs b/src/ui/save.rs
 index 0c4fcda..17fdf1a 100644
 --- a/src/ui/save.rs
@@ -2846,7 +3981,7 @@ index 0c4fcda..17fdf1a 100644
              Err(e) => {
                  s.finish_op(op);
 diff --git a/src/ui/scroll.rs b/src/ui/scroll.rs
-index be24f69..a60c502 100644
+index be24f69..33a1e78 100644
 --- a/src/ui/scroll.rs
 +++ b/src/ui/scroll.rs
 @@ -5,7 +5,7 @@ use crate::platform::capture::{
@@ -2858,6 +3993,15 @@ index be24f69..a60c502 100644
  use anyhow::{Context, Result, bail, ensure};
  use desktop_capture::{Frames, Source, with_sources};
  use desktop_region::Crop;
+@@ -40,7 +40,7 @@ enum Command {
+ struct OverlayUnavailable;
+ impl std::fmt::Display for OverlayUnavailable {
+     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+-        f.write_str("El overlay a pantalla completa no está disponible en este compositor")
++        f.write_str("Fullscreen overlay is not available on this compositor")
+     }
+ }
+ impl std::error::Error for OverlayUnavailable {}
 @@ -154,6 +154,7 @@ struct OverlayState {
      crop: Crop,
      extension: Extension,
@@ -2884,7 +4028,19 @@ index be24f69..a60c502 100644
      let accent = theme.accent;
      let ink = theme.text;
      let look = theme.look();
-@@ -877,6 +878,7 @@ fn overlay_session(
+@@ -524,10 +525,7 @@ impl ScrollCapture {
+ 
+     fn fold(&mut self, w: i32, h: i32, bytes: &[u8]) -> Result<PushOutcome> {
+         let c = self.crop;
+-        ensure!(
+-            (w, h) == c.frame,
+-            "La fuente cambió de tamaño / Source resized"
+-        );
++        ensure!((w, h) == c.frame, "Source resized");
+         ensure!(
+             c.width > 0
+                 && c.height > 0
+@@ -877,6 +875,7 @@ fn overlay_session(
      handle: &AppHandle<State>,
      frames: &mut Frames,
      remote: &crate::platform::ScrollInjector,
@@ -2892,7 +4048,7 @@ index be24f69..a60c502 100644
  ) -> Result<Option<Region>> {
      let Some((w, h, mut data)) = frames.first(|| false)? else {
          return Ok(None);
-@@ -902,6 +904,7 @@ fn overlay_session(
+@@ -902,6 +901,7 @@ fn overlay_session(
              },
              extension: Extension::default(),
              send,
@@ -2900,7 +4056,7 @@ index be24f69..a60c502 100644
          };
          (selector_spec(display), state)
      });
-@@ -970,28 +973,129 @@ fn overlay_session(
+@@ -970,28 +970,129 @@ fn overlay_session(
      result
  }
  
@@ -2942,7 +4098,7 @@ index be24f69..a60c502 100644
 +    }
 +    if left < 0 || top < 0 || left + width > frame.0 || top + height > frame.1 {
 +        return None;
-     }
++    }
 +    let rgba = pixels
 +        .with_rgba(|w, h, bytes| -> Option<Vec<u8>> {
 +            if frame.0 != w as i32
@@ -2976,8 +4132,8 @@ index be24f69..a60c502 100644
 +) -> Result<Option<Region>, String> {
 +    let (width, height, rgba) = crate::platform::capture::hyprland_region_frame()?;
 +    if width == 0 || height == 0 {
-+        return Err("La instantánea de Hyprland está vacía.".into());
-+    }
++        return Err("The Hyprland snapshot is empty.".into());
+     }
 +    let first = Pixels::from_rgba(width, height, rgba);
 +    let preview = first.clone();
 +    let (send, rx) = mpsc::channel();
@@ -3022,7 +4178,7 @@ index be24f69..a60c502 100644
 +            }
 +        };
 +        crop_region(&first, crop)
-+            .ok_or_else(|| anyhow::anyhow!("No se pudo recortar la selección"))
++            .ok_or_else(|| anyhow::anyhow!("Could not crop the selection"))
 +            .map(Some)
 +    };
 +    let result = run();
@@ -3043,7 +4199,7 @@ index be24f69..a60c502 100644
              }
              Ok(Some(rd)) => return session(handle, &mut Frames::start(&rd.pipeline())?),
              Ok(None) => {}
-@@ -1034,7 +1138,7 @@ pub(crate) fn standalone() -> Result<Option<Region>, String> {
+@@ -1034,7 +1135,7 @@ pub(crate) fn standalone() -> Result<Option<Region>, String> {
              s.preferences = preferences::load_deferring_cleanup(path).preferences;
          }
          std::thread::spawn(move || {
@@ -3052,7 +4208,7 @@ index be24f69..a60c502 100644
              handle.quit();
          });
          s
-@@ -1060,6 +1164,7 @@ mod tests {
+@@ -1060,6 +1161,7 @@ mod tests {
              },
              extension: Extension::default(),
              send,
@@ -3060,7 +4216,7 @@ index be24f69..a60c502 100644
          };
          let mut rt = rune::Runtime::new(s, overlay_view, (320., 200.), rune::Env::new(false, 1.25));
          rt.frame(0.);
-@@ -1121,6 +1226,7 @@ mod tests {
+@@ -1121,6 +1223,7 @@ mod tests {
              },
              extension: Extension::default(),
              send,
@@ -3068,7 +4224,7 @@ index be24f69..a60c502 100644
          };
          let mut rt =
              rune::Runtime::new(state, overlay_view, (320., 200.), rune::Env::new(false, 1.));
-@@ -1184,6 +1290,7 @@ mod tests {
+@@ -1184,6 +1287,7 @@ mod tests {
              },
              extension: Extension::default(),
              send,
@@ -3076,7 +4232,7 @@ index be24f69..a60c502 100644
          };
          let mut rt = rune::Runtime::new(s, overlay_view, (320., 200.), rune::Env::new(false, 1.));
          rt.frame(0.);
-@@ -1281,6 +1388,7 @@ mod tests {
+@@ -1281,6 +1385,7 @@ mod tests {
                  },
                  extension: Extension::default(),
                  send,
@@ -3085,7 +4241,7 @@ index be24f69..a60c502 100644
              let mut rt =
                  rune::Runtime::new(state, overlay_view, (320., 200.), rune::Env::new(false, 1.));
 diff --git a/src/ui/session.rs b/src/ui/session.rs
-index f2a9da0..02728a6 100644
+index f2a9da0..ca155a7 100644
 --- a/src/ui/session.rs
 +++ b/src/ui/session.rs
 @@ -32,10 +32,25 @@ fn scheme_needs_update(scheme: rune::ColorScheme) -> bool {
@@ -3183,7 +4339,7 @@ index f2a9da0..02728a6 100644
          changed
      }
  
-@@ -244,17 +285,23 @@ impl State {
+@@ -244,22 +285,29 @@ impl State {
                  window.set_color_scheme(scheme);
              }
          }
@@ -3209,7 +4365,13 @@ index f2a9da0..02728a6 100644
          }
          if let Some(tray) = &self.tray {
              tray.set_status(tray_runtime::TrayStatus {
-@@ -267,7 +314,7 @@ impl State {
+                 session_active: self.batch.in_session(),
+                 captures: self.batch.count(),
++                language: self.preferences.language,
+             });
+         }
+         let Some(hud) = &self.hud else { return };
+@@ -267,7 +315,7 @@ impl State {
          let shortcut = self.session_shortcut_label();
          let theme = self.preferences.theme;
          let language = self.preferences.language;
@@ -3218,7 +4380,7 @@ index f2a9da0..02728a6 100644
      }
      /// Muestra la tarjeta de sesión solo con sesión activa y fuera de una
      /// captura; durante la captura la oculta para no tapar la selección.
-@@ -285,11 +332,15 @@ impl State {
+@@ -285,11 +333,15 @@ impl State {
      /// Atajo que se anuncia junto al indicador de sesión: con la sesión activa
      /// es el de finalizarla (el que ya no alterna es el de inicio/captura).
      pub fn session_shortcut_label(&self) -> String {
@@ -3238,7 +4400,7 @@ index f2a9da0..02728a6 100644
      }
      /// Interruptor explícito de sesión (bandeja y botón del panel): inicia la
      /// sesión o la finaliza. El atajo global de sesión ya no pasa por aquí:
-@@ -361,9 +412,7 @@ impl State {
+@@ -361,9 +413,7 @@ impl State {
  }
  
  pub fn hud(s: &Hud, cx: &mut Cx<Hud>) -> El {
@@ -3249,7 +4411,7 @@ index f2a9da0..02728a6 100644
      let count = i18n::capture_count(s.language, s.count as u32);
      let finish = i18n::tr(s.language, "action.finish_session");
      // El atajo deja de ser texto principal: solo queda en el tooltip accesible
-@@ -383,7 +432,7 @@ pub fn hud(s: &Hud, cx: &mut Cx<Hud>) -> El {
+@@ -383,7 +433,7 @@ pub fn hud(s: &Hud, cx: &mut Cx<Hud>) -> El {
          .h_full()
          .radius(HUD_WINDOW_RADIUS)
          .clip_rounded(HUD_WINDOW_RADIUS)
@@ -3258,7 +4420,7 @@ index f2a9da0..02728a6 100644
          .child(
              col()
                  .key("hud-card")
-@@ -392,7 +441,7 @@ pub fn hud(s: &Hud, cx: &mut Cx<Hud>) -> El {
+@@ -392,7 +442,7 @@ pub fn hud(s: &Hud, cx: &mut Cx<Hud>) -> El {
                  .padding(10.0)
                  .gap(3.0)
                  .radius(14.0)
@@ -3267,7 +4429,7 @@ index f2a9da0..02728a6 100644
                  .border(1.0, palette.border)
                  .child(
                      row()
-@@ -640,8 +689,14 @@ mod tests {
+@@ -640,8 +690,14 @@ mod tests {
          assert!(indicator.find("session-finish").is_some());
  
          let system = Hud::default().with_theme(crate::preferences::Theme::System);
@@ -3284,7 +4446,7 @@ index f2a9da0..02728a6 100644
      }
  
      /// El HUD en sesión ofrece un único control claro de fin: botón accesible
-@@ -770,8 +825,14 @@ mod tests {
+@@ -770,8 +826,14 @@ mod tests {
                      card.rect
                  );
                  assert_eq!(
@@ -3302,7 +4464,7 @@ index f2a9da0..02728a6 100644
                  assert!(
                      (card.radius - 14.0).abs() < 0.01,
 diff --git a/src/ui/settings_bridge.rs b/src/ui/settings_bridge.rs
-index 2f4d2ad..75403b0 100644
+index 2f4d2ad..0c8f0e8 100644
 --- a/src/ui/settings_bridge.rs
 +++ b/src/ui/settings_bridge.rs
 @@ -10,6 +10,9 @@ use std::{
@@ -3315,7 +4477,45 @@ index 2f4d2ad..75403b0 100644
      pub fn is_dark(&self, system_dark: bool) -> bool {
          settings::resolve_theme_for(self.preferences.theme, system_dark).dark()
      }
-@@ -466,27 +469,32 @@ fn handle_runtime_settings_action(
+@@ -71,7 +74,7 @@ impl State {
+     }
+     pub(super) fn save_preferences(&mut self) -> Result<(), String> {
+         let Some(path) = self.prefs_path.clone() else {
+-            return Err("No se pudo determinar la ruta de preferencias.".into());
++            return Err("Could not determine the preferences path.".into());
+         };
+         let Some(handle) = self.handle.clone() else {
+             // Sin bucle de eventos (pruebas/headless) no hay a quién avisar
+@@ -268,9 +271,7 @@ fn preferences_worker(shared: Arc<(Mutex<SaveQueue>, Condvar)>, io: SaveIo) {
+         // dejar sin aviso a quien esperaba la escritura.
+         let outcome =
+             std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| io(&path, &job.preferences)))
+-                .unwrap_or_else(|_| {
+-                    Err("El guardado de preferencias falló inesperadamente.".into())
+-                });
++                .unwrap_or_else(|_| Err("Saving preferences failed unexpectedly.".into()));
+         {
+             // La escritura ya terminó: quien espere el drenaje (salida o
+             // `flush`) puede despertar, aunque las finalizaciones de UI sigan.
+@@ -372,7 +373,7 @@ fn flush_preferences_at_exit() {
+         return;
+     };
+     if !writer.flush(EXIT_FLUSH_TIMEOUT) {
+-        eprintln!("capturador: quedaron preferencias sin escribir al salir");
++        eprintln!("capturador: preferences were left unwritten on exit");
+     }
+ }
+ 
+@@ -387,7 +388,7 @@ fn preferences_writer() -> Option<&'static PreferencesWriter> {
+                 Some(writer)
+             }
+             Err(error) => {
+-                eprintln!("capturador: no se pudo iniciar el guardado de preferencias: {error}");
++                eprintln!("capturador: could not start preference saving: {error}");
+                 None
+             }
+         })
+@@ -466,27 +467,32 @@ fn handle_runtime_settings_action(
          settings::SettingsAction::SetStartup(enabled) => {
              let enabled = *enabled;
              panel_handle.update(move |s, _| {
@@ -3355,7 +4555,7 @@ index 2f4d2ad..75403b0 100644
                          }
                      }
                  };
-@@ -532,6 +540,55 @@ fn handle_runtime_settings_action(
+@@ -532,6 +538,55 @@ fn handle_runtime_settings_action(
  /// informa como ocupado antes de aceptar el atajo. No se usa para Impr Pant sin
  /// modificadores (va a su hilo) ni para combinaciones ya vivas (una permutación
  /// la decide el plan atómico).
@@ -3411,7 +4611,7 @@ index 2f4d2ad..75403b0 100644
  fn probe_hotkey_in_panel(handle: &AppHandle<State>, value: &str) -> Result<(), String> {
      probe_hotkey(value, |candidate| {
          let shortcut = parse_hotkey(candidate)?;
-@@ -559,7 +616,7 @@ pub(super) fn settings_callback(
+@@ -559,7 +614,7 @@ pub(super) fn settings_callback(
          // registrado. Las combinaciones ya vivas se saltan porque una
          // permutación la resuelve el plan atómico.
          if let settings::SettingsAction::SetHotkey { field, value } = &action {
@@ -3420,7 +4620,7 @@ index 2f4d2ad..75403b0 100644
                  Ok(guard) => (
                      hotkey_values(&guard)
                          .iter()
-@@ -569,6 +626,7 @@ pub(super) fn settings_callback(
+@@ -569,6 +624,7 @@ pub(super) fn settings_callback(
                      // Impr Pant: fuera de ese caso no hace falta que esté libre.
                      *field != settings::HotkeyField::CaptureFallback
                          || guard.hotkeys.capture_uses_printscreen(),
@@ -3428,7 +4628,7 @@ index 2f4d2ad..75403b0 100644
                  ),
                  Err(_) => return,
              };
-@@ -576,7 +634,14 @@ pub(super) fn settings_callback(
+@@ -576,7 +632,14 @@ pub(super) fn settings_callback(
                  && !already_live
                  && let Err(error) = probe_hotkey_in_panel(&panel_handle, value)
              {
@@ -3444,7 +4644,7 @@ index 2f4d2ad..75403b0 100644
                  let settings = settings_handle.clone();
                  // Nunca `update` dentro del callback (reentrada): se avisa
                  // desde un hilo, igual que el resto del puente.
-@@ -632,6 +697,8 @@ pub(super) fn settings_callback(
+@@ -632,6 +695,8 @@ pub(super) fn settings_callback(
              if let Ok(mut guard) = shared.lock() {
                  *guard = before.clone();
              }
@@ -3453,7 +4653,7 @@ index 2f4d2ad..75403b0 100644
              let worker_settings = settings_handle.clone();
              let panel = panel_handle.clone();
              let revert = before;
-@@ -640,15 +707,19 @@ pub(super) fn settings_callback(
+@@ -640,20 +705,24 @@ pub(super) fn settings_callback(
                  .spawn(move || {
                      let for_settings = error.clone();
                      let for_panel = error;
@@ -3477,7 +4677,41 @@ index 2f4d2ad..75403b0 100644
                          s.sync_hud();
                      });
                  });
-@@ -720,6 +791,7 @@ fn settings_save_completion(
+             if let Err(error) = worker {
+-                eprintln!("No se pudo actualizar el panel de ajustes: {error}");
++                eprintln!("Could not update the settings panel: {error}");
+             }
+             return;
+         }
+@@ -674,11 +743,9 @@ pub(super) fn settings_callback(
+             // Mismo desenlace visible que un fallo de guardado.
+             let worker = thread::Builder::new()
+                 .name("capturador-preferences".into())
+-                .spawn(move || {
+-                    completion(Err("No se pudo determinar la ruta de preferencias.".into()))
+-                });
++                .spawn(move || completion(Err("Could not determine the preferences path.".into())));
+             if let Err(error) = worker {
+-                eprintln!("No se pudo actualizar el panel de ajustes: {error}");
++                eprintln!("Could not update the settings panel: {error}");
+             }
+             return;
+         };
+@@ -689,11 +756,11 @@ pub(super) fn settings_callback(
+                     .name("capturador-preferences".into())
+                     .spawn(move || {
+                         let outcome = preferences::save(&save_path, &updated)
+-                            .map_err(|error| format!("No se pudo guardar: {error}"));
++                            .map_err(|error| format!("Could not save: {error}"));
+                         completion(outcome);
+                     });
+                 if let Err(error) = worker {
+-                    eprintln!("No se pudo actualizar el panel de ajustes: {error}");
++                    eprintln!("Could not update the settings panel: {error}");
+                 }
+             }
+         }
+@@ -720,6 +787,7 @@ fn settings_save_completion(
      was_capture_change: bool,
      fallback_change: bool,
  ) -> SaveCompletion {
@@ -3485,7 +4719,7 @@ index 2f4d2ad..75403b0 100644
      Box::new(move |outcome| match outcome {
          Ok(()) => {
              let for_settings = shared
-@@ -776,11 +848,15 @@ fn settings_save_completion(
+@@ -776,11 +844,15 @@ fn settings_save_completion(
                      *guard = revert.clone();
                  }
              }
@@ -3506,7 +4740,7 @@ index 2f4d2ad..75403b0 100644
              post_panel(&panel_handle, move |s| {
                  if !superseded {
                      s.preferences = revert;
-@@ -788,7 +864,7 @@ fn settings_save_completion(
+@@ -788,7 +860,7 @@ fn settings_save_completion(
                      // seguir diciendo «aceptado» si ya no está registrado.
                      s.sync_registrations_from_live(&indices, Some(&for_panel));
                  }

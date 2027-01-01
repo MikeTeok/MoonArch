@@ -350,6 +350,9 @@ hl.bind("XF86AudioPause", hl.dsp.exec_cmd("playerctl play-pause"), { locked = tr
 hl.bind("XF86AudioPlay",  hl.dsp.exec_cmd("playerctl play-pause"), { locked = true })
 hl.bind("XF86AudioPrev",  hl.dsp.exec_cmd("playerctl previous"),   { locked = true })
 
+-- F12 acts as the Print Screen key: sends the Print keysym to the focused window
+hl.bind("F12", hl.dsp.send_shortcut({ mods = "", key = "Print", window = "activewindow" }))
+
 
 --------------------------------
 ---- WINDOWS AND WORKSPACES ----
@@ -412,6 +415,12 @@ hl.layer_rule({
     match = { namespace = "^warm-moon-panel$" },
     blur_popups = true,
     ignore_alpha = 0.2,
+})
+
+hl.window_rule({
+    name  = "capturador-no-anim",
+    match = { class = "com\\.capturador\\.Capturador" },
+    no_anim = true,
 })
 
 -- Hyprland-run windowrule
