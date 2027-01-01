@@ -1,6 +1,6 @@
-//! The embedded horizontal volume drawer: expands down from the date bar
-//! with the same motion as the calendar drawer, showing a compact horizontal
-//! volume bar and percentage.
+//! The embedded horizontal volume drawer: expands down and out from the
+//! date bar with the same motion as the calendar drawer, showing a compact
+//! single-row volume control.
 
 use crate::calendar;
 use crate::config;
@@ -9,10 +9,17 @@ use crabshell::prelude::*;
 use std::time::Duration;
 
 const HIDE: Duration = Duration::from_millis(1500);
-/// Height of the volume content, including the 12px bottom breathing room.
-const CONTENT_H: f64 = 46.0;
-/// Horizontal inset inside the date bar width.
-const PAD_X: f64 = 14.0;
+/// Single-row content width: icon + horizontal track + percentage label.
+const CONTENT_W: f64 = 256.0;
+/// Row height plus 12px bottom breathing room.
+const CONTENT_H: f64 = 32.0;
+/// Horizontal outer padding once the drawer has expanded.
+const PAD_X: f64 = 12.0;
+const ROW_H: f32 = 20.0;
+const ROW_GAP: u32 = 10;
+const ICON_W: u32 = 16;
+const LABEL_W: f32 = 38.0;
+const TRACK_W: f32 = 182.0;
 const TRACK_H: f32 = 8.0;
 
 /// Same emphasized open/close curves as the calendar drawer.
@@ -77,11 +84,14 @@ pub fn controller(
     } else {
       clock_rect.get()
     };
-    let geom = calendar::drawer_layout_fixed_width(
+    // Same growth as the calendar: start at the date pill's width, then
+    // widen to fit the single-row volume content as the drawer opens.
+    let geom = calendar::drawer_layout(
       b,
       out_w,
       closed,
       single_rect.get(),
+      CONTENT_W,
       CONTENT_H,
       PAD_X,
       p,
@@ -123,32 +133,11 @@ pub fn content(cx: &Cx, view: VolumeDrawer) -> Stack {
       format!("{}%", percent())
     }
   };
-  let content_w = move || {
-    (frame.with(|f| f.geom.panel.width) - 2.0 * PAD_X)
-      .max(0.0) as f32
-  };
-
-  let header = Row::new()
-    .align(Align::Center)
-    .justify(Justify::SpaceBetween)
-    .style(move || Style::new().width(content_w()).height(18.0))
-    .child(
-      Icon::new(move || named(speaker(is_silent(), percent())))
-        .size(15)
-        .tint(move || Some(if is_silent() { muted() } else { text() })),
-    )
-    .child(
-      Text::new(label).style(move || {
-        Style::new()
-          .font(medium(12.0))
-          .color(if is_silent() { muted() } else { text() })
-      }),
-    );
 
   let fill = Row::new()
     .visible(move || percent() > 0)
     .style(move || {
-      let w = content_w() * (percent() as f32 / 100.0);
+      let w = TRACK_W * (percent() as f32 / 100.0);
       let radius = (w / 2.0).min(TRACK_H / 2.0);
       Style::new()
         .left(0.0)
@@ -163,17 +152,32 @@ pub fn content(cx: &Cx, view: VolumeDrawer) -> Stack {
   let track = Stack::new()
     .style(move || {
       Style::new()
-        .width(content_w())
+        .width(TRACK_W)
         .height(TRACK_H)
         .radius(TRACK_H / 2.0)
         .background(highlight_med())
     })
     .child(fill);
 
-  let body = Column::new()
-    .gap(8)
-    .child(header)
-    .child(track);
+  let row = Row::new()
+    .align(Align::Center)
+    .gap(ROW_GAP)
+    .style(move || Style::new().width(CONTENT_W as f32).height(ROW_H))
+    .child(
+      Icon::new(move || named(speaker(is_silent(), percent())))
+        .size(ICON_W)
+        .tint(move || Some(if is_silent() { muted() } else { text() })),
+    )
+    .child(track)
+    .child(
+      Text::new(label).style(move || {
+        Style::new()
+          .font(medium(12.0))
+          .width(LABEL_W)
+          .text_align(TextAlign::End)
+          .color(if is_silent() { muted() } else { text() })
+      }),
+    );
 
   Stack::new()
     .accessible_name(move || {
@@ -199,7 +203,7 @@ pub fn content(cx: &Cx, view: VolumeDrawer) -> Stack {
         .clip(true)
     })
     .child(
-      body.style(move || {
+      row.style(move || {
         let f = frame.with(|f| *f);
         let dy = if f.geom.split {
           0.0
@@ -209,7 +213,7 @@ pub fn content(cx: &Cx, view: VolumeDrawer) -> Stack {
         Style::new()
           .left((f.geom.content_x - f.geom.panel.x) as f32)
           .top(dy as f32)
-          .width(content_w())
+          .width(CONTENT_W as f32)
           .height(CONTENT_H as f32)
           .opacity(f.content_alpha as f32)
       }),

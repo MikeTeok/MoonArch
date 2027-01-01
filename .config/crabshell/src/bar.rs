@@ -234,7 +234,7 @@ pub fn bar(cx: &Cx, output: &Output) -> PanelWindow {
         let scale = (b.height / 40.0).clamp(0.6, 1.8);
         let left = workspaces(cx, monitor.clone(), scale);
         let (music, music_hover) = music_pill(cx, scale);
-        let clock = clock(cx, scale, clock_rect);
+        let clock = clock(cx, scale, clock_rect, center_frame);
         let status = status(cx, scale);
 
         let inner = if b.split {
@@ -814,7 +814,12 @@ fn music_pill(cx: &Cx, scale: f32) -> (Row, Signal<bool>) {
   )
 }
 
-fn clock(cx: &Cx, scale: f32, rect: Signal<Rect>) -> Button {
+fn clock(
+  cx: &Cx,
+  scale: f32,
+  rect: Signal<Rect>,
+  drawer: Memo<calendar::DrawerFrame>,
+) -> Button {
   let now = cx.clock(Precision::Minute);
   let text_sz = (14.0 * scale).max(9.0);
   pill_button(
@@ -823,6 +828,7 @@ fn clock(cx: &Cx, scale: f32, rect: Signal<Rect>) -> Button {
     scale,
   )
   .geometry(rect)
+  .hover_style(move || Style::new().background(if drawer.get().active { CLEAR } else { hover() }))
   .accessible_name("Calendar")
   .on_click(move |cx| state::toggle(cx, Panel::Calendar))
 }
