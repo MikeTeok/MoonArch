@@ -22,6 +22,13 @@ style = { width = "fill", height = 34, bg = "$raised", active_bg = "$surface_hov
 [[library.children.children]]
 type = "button"
 label = ""
+icon = "plus"
+action = "add_game"
+style = { width = 34, height = 34, bg = "$surface", hover_bg = "$surface_hover", radius = 10, align = "center", font_size = 15, color = "$accent", hover_color = "$text" }
+
+[[library.children.children]]
+type = "button"
+label = ""
 icon = "grid"
 action = "library:collections"
 style = { width = 34, height = 34, bg = "$surface", hover_bg = "$surface_hover", radius = 10, align = "center", font_size = 15, color = "$text_dim", hover_color = "$text" }
