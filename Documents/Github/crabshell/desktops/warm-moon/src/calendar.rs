@@ -17,6 +17,10 @@ pub const PANEL_GAP: f64 = 8.0;
 pub const CONTENT_W: f64 = 312.0;
 pub const CONTENT_H: f64 = 296.0;
 
+/// Tallest embedded drawer (the single-bar control center needs the most
+/// room), so the bar surface can stay a constant size while switching panels.
+pub const MAX_DRAWER_CONTENT_H: f64 = 404.0;
+
 /// Room under the panel for its drop shadow.
 const EXTRA_HEIGHT: f64 = 24.0;
 
@@ -66,7 +70,7 @@ fn cells(month: Date, today: Date) -> Vec<(Date, bool, bool)> {
 pub fn window_height(b: config::BarPrefs) -> u32 {
   let gap = b.vertical_gap.round().max(0.0) as f64;
   let bar_h = b.height.round().max(1.0) as f64;
-  (gap + bar_h + PANEL_GAP + CONTENT_H + EXTRA_HEIGHT)
+  (gap + bar_h + PANEL_GAP + CONTENT_H.max(MAX_DRAWER_CONTENT_H) + EXTRA_HEIGHT)
     .round()
     .max(1.0) as u32
 }
@@ -112,6 +116,13 @@ pub struct DrawerFrame {
   pub shadow_factor: f64,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum DrawerAnchor {
+  Center,
+  Left,
+  Right,
+}
+
 #[allow(clippy::too_many_arguments)]
 fn drawer_layout_inner(
   b: config::BarPrefs,
@@ -124,13 +135,24 @@ fn drawer_layout_inner(
   gap: f64,
   min_width: f64,
   progress: f64,
-  centered: bool,
+  anchor: DrawerAnchor,
 ) -> PanelGeom {
   let split = b.split;
   let vgap = b.vertical_gap.round().max(0.0) as f64;
   let bar_h = b.height.round().max(1.0) as f64;
   let radius = b.radius as f64;
   let width = if window_width > 1.0 { window_width } else { 1920.0 };
+
+  let (single_x, single_y, single_w, single_h) = if single.width > 1.0 && single.height > 1.0 {
+    (
+      single.x as f64,
+      single.y as f64,
+      single.width as f64,
+      single.height as f64,
+    )
+  } else {
+    (0.0, vgap, width, bar_h)
+  };
 
   let closed_w = if closed.width > 1.0 {
     closed.width as f64
@@ -139,10 +161,12 @@ fn drawer_layout_inner(
   };
   let closed_x = if closed.width > 1.0 {
     closed.x as f64
-  } else if centered {
-    (width - 150.0) / 2.0
   } else {
-    (width - closed_w) / 2.0
+    match anchor {
+      DrawerAnchor::Center => (width - 150.0) / 2.0,
+      DrawerAnchor::Left => (width - closed_w) / 2.0,
+      DrawerAnchor::Right => width - closed_w,
+    }
   };
   let anchor_x = closed_x + closed_w / 2.0;
 
@@ -160,26 +184,24 @@ fn drawer_layout_inner(
   } else {
     full_w
   };
-  let panel_x = if centered {
-    (anchor_x - panel_w / 2.0).clamp(0.0, (width - panel_w).max(0.0))
-  } else {
-    closed_x.clamp(0.0, (width - panel_w).max(0.0))
+  let panel_x = match anchor {
+    DrawerAnchor::Center => {
+      (anchor_x - panel_w / 2.0).clamp(0.0, (width - panel_w).max(0.0))
+    }
+    DrawerAnchor::Left => closed_x.clamp(0.0, (width - panel_w).max(0.0)),
+    DrawerAnchor::Right => {
+      // Keep the right side at least one corner radius plus a fillet's worth
+      // inside the single bar, so the concave junction stays visible.
+      let margin = if split { 0.0 } else { radius + 12.0 };
+      let right_limit = (single_x + single_w - margin).max(0.0);
+      let target = (closed_x + closed_w).min(right_limit);
+      (target - panel_w).clamp(0.0, (width - panel_w).max(0.0))
+    }
   };
   let content_x = panel_x + (panel_w - content_w) / 2.0;
   let content_y = vgap + bar_h + gap;
   let panel_y = vgap;
   let panel_h = bar_h + (gap + content_h) * p;
-
-  let (single_x, single_y, single_w, single_h) = if single.width > 1.0 && single.height > 1.0 {
-    (
-      single.x as f64,
-      single.y as f64,
-      single.width as f64,
-      single.height as f64,
-    )
-  } else {
-    (0.0, vgap, width, bar_h)
-  };
 
   PanelGeom {
     split,
@@ -217,7 +239,8 @@ pub fn drawer_layout(
   progress: f64,
 ) -> PanelGeom {
   drawer_layout_inner(
-    b, window_width, closed, single, content_w, content_h, pad_x, PANEL_GAP, 280.0, progress, true,
+    b, window_width, closed, single, content_w, content_h, pad_x, PANEL_GAP, 280.0, progress,
+    DrawerAnchor::Center,
   )
 }
 
@@ -233,7 +256,27 @@ pub fn drawer_layout_left(
   progress: f64,
 ) -> PanelGeom {
   drawer_layout_inner(
-    b, window_width, closed, single, content_w, content_h, pad_x, PANEL_GAP, 280.0, progress, false,
+    b, window_width, closed, single, content_w, content_h, pad_x, PANEL_GAP, 280.0, progress,
+    DrawerAnchor::Left,
+  )
+}
+
+/// Drawer whose right edge aligns to a right-side bar pill (Control Center,
+/// Clipboard).
+#[allow(clippy::too_many_arguments)]
+pub fn drawer_layout_right(
+  b: config::BarPrefs,
+  window_width: f64,
+  closed: Rect,
+  single: Rect,
+  content_w: f64,
+  content_h: f64,
+  pad_x: f64,
+  progress: f64,
+) -> PanelGeom {
+  drawer_layout_inner(
+    b, window_width, closed, single, content_w, content_h, pad_x, PANEL_GAP, 280.0, progress,
+    DrawerAnchor::Right,
   )
 }
 
@@ -253,7 +296,8 @@ pub fn drawer_layout_tuned(
   progress: f64,
 ) -> PanelGeom {
   drawer_layout_inner(
-    b, window_width, closed, single, content_w, content_h, pad_x, gap, min_width, progress, true,
+    b, window_width, closed, single, content_w, content_h, pad_x, gap, min_width, progress,
+    DrawerAnchor::Center,
   )
 }
 
@@ -615,6 +659,50 @@ pub fn paint(pen: &mut Pen, f: &DrawerFrame) {
     border,
     border_alpha,
   );
+}
+
+/// Shared positioned/clipped content wrapper for embedded bar drawers
+/// (single-bar Control Center and Clipboard).
+pub fn drawer_content(
+  frame: Memo<DrawerFrame>,
+  content_w: f64,
+  content_h: impl Fn() -> f64 + Copy + 'static,
+  body: impl Widget + 'static,
+) -> Stack {
+  Stack::new()
+    .visible(move || {
+      let f = frame.get();
+      f.active && f.content_alpha > 0.001 && f.geom.panel.y + f.geom.panel.height > f.geom.content_y
+    })
+    .style(move || {
+      let f = frame.with(|f| *f);
+      let content_bottom = f.geom.panel.y + f.geom.panel.height;
+      let clip_h = (content_bottom - f.geom.content_y).max(0.0);
+      Style::new()
+        .left(f.geom.panel.x as f32)
+        .top(f.geom.content_y as f32)
+        .width(f.geom.panel.width as f32)
+        .height(clip_h as f32)
+        .clip(true)
+    })
+    .child(
+      Row::new()
+        .style(move || {
+          let f = frame.with(|f| *f);
+          let dy = if f.geom.split {
+            0.0
+          } else {
+            (f.progress - 1.0) * (PANEL_GAP + content_h())
+          };
+          Style::new()
+            .left((f.geom.content_x - f.geom.panel.x) as f32)
+            .top(dy as f32)
+            .width(content_w as f32)
+            .height(content_h() as f32)
+            .opacity(f.content_alpha as f32)
+        })
+        .child(body),
+    )
 }
 
 pub fn content(cx: &Cx, open: Signal<bool>, frame: Memo<DrawerFrame>) -> Stack {

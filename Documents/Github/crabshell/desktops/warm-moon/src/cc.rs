@@ -2,6 +2,8 @@
 //! Bluetooth, three section tabs, and Network / Sound / Bluetooth pages.
 //! Uses Crabshell's native Network, Bluetooth and Audio services.
 
+use crate::calendar;
+use crate::config;
 use crate::panels;
 use crate::state::{self, ControlTab as Tab, Panel};
 use crate::theme::*;
@@ -13,6 +15,14 @@ const PAD: u32 = 12;
 const INNER: f32 = BODY - 2.0 * PAD as f32;
 const PAGE_H: f32 = 264.0;
 const ROW_H: f32 = 40.0;
+
+/// Embedded single-bar drawer dimensions: inner column + 12 px bottom inset.
+pub const CONTENT_W: f64 = 360.0;
+const CONTENT_H: f64 = 404.0;
+const PAD_X: f64 = PAD as f64;
+
+const DRAWER_OPEN: Transition = Transition::new(420).easing(Easing::Bezier(0.05, 0.7, 0.1, 1.0));
+const DRAWER_CLOSE: Transition = Transition::new(240).easing(Easing::Bezier(0.3, 0.0, 0.8, 0.15));
 fn tile_bg() -> Color {
   overlay().with_alpha(0.60)
 }
@@ -23,8 +33,58 @@ fn row_selected() -> Color {
   accent().with_alpha(0.13)
 }
 
-pub fn panel(cx: &Cx, output: &Output, open: Signal<bool>) -> Vec<PanelWindow> {
-  let rect = cx.signal(Rect::default());
+/// Builds the embedded single-bar Control Center drawer state.
+pub fn controller(
+  cx: &Cx,
+  open: Signal<bool>,
+  monitor: String,
+  anchor_rect: Signal<Rect>,
+  single_rect: Signal<Rect>,
+) -> Memo<calendar::DrawerFrame> {
+  let info = cx.output_info(monitor);
+  let progress = cx.animate(
+    move || if open.get() { 1.0_f32 } else { 0.0 },
+    move || if open.get_untracked() { DRAWER_OPEN } else { DRAWER_CLOSE },
+  );
+  cx.memo(move || {
+    let is_open = open.get();
+    let p = f64::from(progress.get().clamp(0.0, 1.0));
+    let _ = anchor_rect.get();
+    let _ = single_rect.get();
+    let _ = crate::theme::shell_bg();
+    let _ = crate::theme::bar_border();
+    let b = config::bar();
+    let out_w = info.with(|o| o.as_ref().map_or(0.0, |o| o.width as f64));
+    let geom = calendar::drawer_layout_right(
+      b, out_w, anchor_rect.get(), single_rect.get(), CONTENT_W, CONTENT_H, PAD_X, p,
+    );
+    let active = !b.split && (is_open || p > 0.001);
+    let content_alpha = if b.split {
+      let a = ((p - 0.84) / 0.14).clamp(0.0, 1.0);
+      a * a * (3.0 - 2.0 * a)
+    } else {
+      (p * 1.4 - 0.2).clamp(0.0, 1.0)
+    };
+    calendar::DrawerFrame {
+      geom,
+      active,
+      opens: is_open,
+      done: p > 0.999,
+      progress: p,
+      content_alpha,
+      shadow_factor: if active { 1.0 } else { 0.0 },
+    }
+  })
+}
+
+/// Single-bar embedded Control Center content, positioned inside the bar's
+/// shared drawer canvas.
+pub fn content(cx: &Cx, frame: Memo<calendar::DrawerFrame>) -> Stack {
+  let body = content_column(cx, move || frame.get().content_alpha as f32);
+  calendar::drawer_content(frame, CONTENT_W, || CONTENT_H, body)
+}
+
+fn content_column(cx: &Cx, alpha: impl Fn() -> f32 + Copy + 'static) -> Column {
   // Shared with the bar glyphs so clicking Wi-Fi, Volume or Bluetooth opens
   // the Control Center directly on that page.
   let tab = state::shell(cx).control_tab;
@@ -32,6 +92,23 @@ pub fn panel(cx: &Cx, output: &Output, open: Signal<bool>) -> Vec<PanelWindow> {
   // The tab index eased from the old page to the new one; the indicator
   // slides on it and each page fades/slides in proportion to its distance.
   let slide = cx.animate(move || tab.get().index(), OPEN);
+  Column::new()
+    .gap(8)
+    .style(move || Style::new().width(INNER).opacity(alpha()))
+    .child(header(cx))
+    .child(quick_tiles(cx))
+    .child(tabs(cx, tab, from))
+    .child(
+      Stack::new()
+        .style(move || Style::new().width(INNER).height(PAGE_H))
+        .child(page_slot(0.0, slide, tab, from, wifi_page(cx)))
+        .child(page_slot(1.0, slide, tab, from, sound_page(cx)))
+        .child(page_slot(2.0, slide, tab, from, bt_page(cx))),
+    )
+}
+
+pub fn panel(cx: &Cx, output: &Output, open: Signal<bool>) -> Vec<PanelWindow> {
+  let rect = cx.signal(Rect::default());
   // Fade the content in late, once the card has almost landed, and out
   // early while it starts lifting away, like the calendar drawer.
   let shown = panels::reveal_shown(cx, open, rect, panels::CONTROL);
@@ -44,21 +121,7 @@ pub fn panel(cx: &Cx, output: &Output, open: Signal<bool>) -> Vec<PanelWindow> {
   let card = Column::new()
     .geometry(rect)
     .style(move || panel_style().shadow(SHADOW).width(BODY).padding(PAD, PAD))
-    .child(
-      Column::new()
-        .gap(8)
-        .style(move || Style::new().width(INNER).opacity(content_alpha.get()))
-        .child(header(cx))
-        .child(quick_tiles(cx))
-        .child(tabs(cx, tab, from))
-        .child(
-          Stack::new()
-            .style(move || Style::new().width(INNER).height(PAGE_H))
-            .child(page_slot(0.0, slide, tab, from, wifi_page(cx)))
-            .child(page_slot(1.0, slide, tab, from, sound_page(cx)))
-            .child(page_slot(2.0, slide, tab, from, bt_page(cx))),
-        ),
-    );
+    .child(content_column(cx, move || content_alpha.get()));
 
   // Warm Moon's bar stays live while the Control Center is open, so clicking
   // another status glyph can switch sections directly. Do not grab the

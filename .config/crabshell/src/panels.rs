@@ -72,13 +72,25 @@ pub fn host(cx: &Cx) {
   let sh = state::shell(cx);
   // The calendar and music panel are not popovers: they expand out of their
   // bar pills inside the bar's own window, driven by the bar's controllers.
+  // Control Center and Clipboard are popovers in split layout, while in
+  // single-bar layout the bar embeds them as drawers.
   let panels: [(Panel, Build, Reveal); 5] = [
     (
       Panel::Launcher,
       Box::new(|cx, output, open| vec![launcher::panel(cx, output, open)]),
       CONTROL_RISE,
     ),
-    (Panel::Control, Box::new(cc::panel), CONTROL),
+    (
+      Panel::Control,
+      Box::new(|cx, output, open| {
+        if config::bar().split {
+          cc::panel(cx, output, open)
+        } else {
+          Vec::new()
+        }
+      }),
+      CONTROL,
+    ),
     (
       Panel::Settings,
       Box::new(|cx, output, open| vec![settings::panel(cx, output, open)]),
@@ -91,7 +103,13 @@ pub fn host(cx: &Cx) {
     ),
     (
       Panel::Clipboard,
-      Box::new(|cx, output, open| vec![clipboard::panel(cx, output, open)]),
+      Box::new(|cx, output, open| {
+        if config::bar().split {
+          vec![clipboard::panel(cx, output, open)]
+        } else {
+          Vec::new()
+        }
+      }),
       DROP,
     ),
   ];
@@ -311,6 +329,51 @@ pub fn top_right_blur(
             .padding_right(PAD_RIGHT)
         })
         .child(content),
+    )
+}
+
+/// Transparent click catcher below the bar for the single-bar embedded
+/// Control Center and Clipboard drawers. The bar layer stays above it, so
+/// clicks on the bar and the drawer reach the bar window while clicks below
+/// dismiss the open drawer.
+pub fn single_drawer_catcher(
+  cx: &Cx,
+  output: &Output,
+  control: Signal<bool>,
+  clipboard: Signal<bool>,
+) -> PanelWindow {
+  let info = cx.output_info(output.name());
+  let no_grab = cx.signal(false);
+  let mask = move || {
+    let top_strip = top().max(0) as u32;
+    let (w, h) = info.with(|i| {
+      i.as_ref()
+        .map_or((1920, 1080), |i| (i.width, i.height))
+    });
+    Some(Region::rect(
+      0,
+      top_strip as i32,
+      w,
+      h.saturating_sub(top_strip).max(1),
+    ))
+  };
+  PanelWindow::new(output)
+    .anchors(Edge::Top | Edge::Bottom | Edge::Left | Edge::Right)
+    .exclusive_zone(-1)
+    .layer(Layer::Top)
+    .namespace("warm-moon-drawer-catcher")
+    .keyboard_focus(KeyboardFocus::None)
+    .focus_grab(no_grab)
+    .mask(mask)
+    .child(
+      Button::new(Stack::new())
+        .style(Style::new().left(0.0).right(0.0).top(0.0).bottom(0.0))
+        .cursor(CursorShape::Default)
+        .accessible_name("Close panel")
+        .on_any_press(move |_, _| {
+          control.set(false);
+          clipboard.set(false);
+        }),
     )
 }
 

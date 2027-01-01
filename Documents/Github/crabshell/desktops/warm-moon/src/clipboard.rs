@@ -1,5 +1,7 @@
 //! Clipboard history panel opened from the bar.
 
+use crate::calendar;
+use crate::config;
 use crate::panels;
 use crate::theme::*;
 use crabshell::prelude::*;
@@ -15,6 +17,17 @@ const ROW_H: f32 = 48.0;
 const LIST_ROWS: usize = 4;
 const THUMB_W: u32 = 56;
 const THUMB_H: u32 = 32;
+
+/// Embedded single-bar drawer dimensions.
+pub const CONTENT_W: f64 = 316.0;
+const PAD_X: f64 = PAD as f64;
+const HEADER_H: f64 = 28.0;
+const SECTION_GAP: f64 = 8.0;
+const EMPTY_H: f64 = 120.0;
+const BOTTOM_PAD: f64 = 12.0;
+
+const DRAWER_OPEN: Transition = Transition::new(420).easing(Easing::Bezier(0.05, 0.7, 0.1, 1.0));
+const DRAWER_CLOSE: Transition = Transition::new(240).easing(Easing::Bezier(0.3, 0.0, 0.8, 0.15));
 
 /// Start clipboard history tracking and keep only the newest [`MAX_ENTRIES`].
 pub fn setup(cx: &Cx) {
@@ -33,11 +46,78 @@ pub fn setup(cx: &Cx) {
   });
 }
 
-pub fn panel(cx: &Cx, output: &Output, open: Signal<bool>) -> PanelWindow {
+fn content_height(history: ReadSignal<Vec<ClipboardEntry>>) -> impl Fn() -> f64 + Copy + 'static {
+  move || {
+    let list_h = if history.with(Vec::is_empty) {
+      EMPTY_H
+    } else {
+      let rows = history
+        .with(|all| all.len().min(MAX_ENTRIES))
+        .clamp(1, LIST_ROWS) as f64;
+      rows * ROW_H as f64 + 2.0
+    };
+    HEADER_H + SECTION_GAP + list_h + BOTTOM_PAD
+  }
+}
+
+/// Builds the embedded single-bar clipboard drawer state.
+pub fn controller(
+  cx: &Cx,
+  open: Signal<bool>,
+  monitor: String,
+  anchor_rect: Signal<Rect>,
+  single_rect: Signal<Rect>,
+) -> Memo<calendar::DrawerFrame> {
+  let history = cx.clipboard().history();
+  let content_h = content_height(history);
+  let info = cx.output_info(monitor);
+  let progress = cx.animate(
+    move || if open.get() { 1.0_f32 } else { 0.0 },
+    move || if open.get_untracked() { DRAWER_OPEN } else { DRAWER_CLOSE },
+  );
+  cx.memo(move || {
+    let is_open = open.get();
+    let p = f64::from(progress.get().clamp(0.0, 1.0));
+    let _ = anchor_rect.get();
+    let _ = single_rect.get();
+    let _ = crate::theme::shell_bg();
+    let _ = crate::theme::bar_border();
+    let b = config::bar();
+    let out_w = info.with(|o| o.as_ref().map_or(0.0, |o| o.width as f64));
+    let geom = calendar::drawer_layout_right(
+      b, out_w, anchor_rect.get(), single_rect.get(), CONTENT_W, content_h(), PAD_X, p,
+    );
+    let active = !b.split && (is_open || p > 0.001);
+    let content_alpha = if b.split {
+      let a = ((p - 0.84) / 0.14).clamp(0.0, 1.0);
+      a * a * (3.0 - 2.0 * a)
+    } else {
+      (p * 1.4 - 0.2).clamp(0.0, 1.0)
+    };
+    calendar::DrawerFrame {
+      geom,
+      active,
+      opens: is_open,
+      done: p > 0.999,
+      progress: p,
+      content_alpha,
+      shadow_factor: if active { 1.0 } else { 0.0 },
+    }
+  })
+}
+
+/// Single-bar embedded clipboard content, positioned inside the bar's shared
+/// drawer canvas.
+pub fn content(cx: &Cx, open: Signal<bool>, frame: Memo<calendar::DrawerFrame>) -> Stack {
+  let history = cx.clipboard().history();
+  let content_h = content_height(history);
+  let body = content_column(cx, open, move || frame.get().content_alpha as f32);
+  calendar::drawer_content(frame, CONTENT_W, content_h, body)
+}
+
+fn content_column(cx: &Cx, open: Signal<bool>, alpha: impl Fn() -> f32 + Copy + 'static) -> Column {
   let clipboard = cx.clipboard();
   let history = clipboard.history();
-  let rect = cx.signal(Rect::default());
-
   let list_height = cx.memo(move || {
     let rows = history
       .with(|all| all.len().min(MAX_ENTRIES))
@@ -272,17 +352,24 @@ pub fn panel(cx: &Cx, output: &Output, open: Signal<bool>) -> PanelWindow {
   })
   .visible(move || !history.with(Vec::is_empty));
 
-  let card = Column::new()
-    .geometry(rect)
-    .style(move || panel_style().shadow(SHADOW).width(WIDTH).padding(PAD, PAD))
+  Column::new()
     .gap(8)
+    .style(move || Style::new().width(INNER).opacity(alpha()))
     .child(header)
     .child(
       Column::new()
         .style(move || Style::new().width(INNER))
         .child(empty_state)
         .child(list),
-    );
+    )
+}
+
+pub fn panel(cx: &Cx, output: &Output, open: Signal<bool>) -> PanelWindow {
+  let rect = cx.signal(Rect::default());
+  let card = Column::new()
+    .geometry(rect)
+    .style(move || panel_style().shadow(SHADOW).width(WIDTH).padding(PAD, PAD))
+    .child(content_column(cx, open, || 1.0_f32));
 
   panels::top_right_blur(cx, open, output, card, rect, 18.0, panels::DROP)
 }

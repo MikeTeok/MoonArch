@@ -4,6 +4,8 @@
 //! and control its height, radius, shadow, gaps and reserved screen space.
 
 use crate::calendar;
+use crate::cc;
+use crate::clipboard;
 use crate::config;
 use crate::menus;
 use crate::music;
@@ -56,18 +58,26 @@ fn pick_music_drawer(cal: calendar::DrawerFrame, music: calendar::DrawerFrame) -
   music.active && (music.opens || !cal.active || music.progress >= cal.progress)
 }
 
-fn active_drawer(
-  cal: calendar::DrawerFrame,
-  music: calendar::DrawerFrame,
-  volume: calendar::DrawerFrame,
-) -> calendar::DrawerFrame {
-  if pick_music_drawer(cal, music) {
-    music
-  } else if cal.active {
-    cal
-  } else {
-    volume
+fn active_drawer(frames: &[calendar::DrawerFrame]) -> calendar::DrawerFrame {
+  let mut best: Option<calendar::DrawerFrame> = None;
+  for &f in frames {
+    if !f.active {
+      continue;
+    }
+    best = Some(match best {
+      None => f,
+      Some(current) => {
+        if (f.opens && !current.opens)
+          || (f.opens == current.opens && f.progress > current.progress)
+        {
+          f
+        } else {
+          current
+        }
+      }
+    });
   }
+  best.unwrap_or(frames[0])
 }
 
 pub fn bar(cx: &Cx, output: &Output) -> PanelWindow {
@@ -87,6 +97,8 @@ pub fn bar(cx: &Cx, output: &Output) -> PanelWindow {
   let monitor = output.name();
   let cal_open = state::shell(cx).panel(Panel::Calendar);
   let mus_open = state::shell(cx).panel(Panel::Music);
+  let cc_open = state::shell(cx).panel(Panel::Control);
+  let clip_open = state::shell(cx).panel(Panel::Clipboard);
   let frame = calendar::controller(
     cx,
     cal_open,
@@ -102,12 +114,24 @@ pub fn bar(cx: &Cx, output: &Output) -> PanelWindow {
     music_rect,
     single_rect,
   );
+  let cc_frame = cc::controller(cx, cc_open, monitor.clone(), right_rect, single_rect);
+  let clip_frame = clipboard::controller(
+    cx,
+    clip_open,
+    monitor.clone(),
+    right_rect,
+    single_rect,
+  );
   let volume = osd::controller(cx, monitor.clone(), center_rect, clock_rect, single_rect);
   // The date bar's drawer surface is shared by the calendar and the transient
-  // volume OSD; explicit calendar/music panels win while they are open.
+  // volume OSD; explicit bar drawers win while they are open.
   let volume_eff = cx.memo(move || {
     let mut f = volume.frame.get();
-    if frame.get().active || music_frame.get().active {
+    if frame.get().active
+      || music_frame.get().active
+      || cc_frame.get().active
+      || clip_frame.get().active
+    {
       f.active = false;
       f.content_alpha = 0.0;
       f.progress = 0.0;
@@ -125,7 +149,15 @@ pub fn bar(cx: &Cx, output: &Output) -> PanelWindow {
       volume_eff.get()
     }
   });
-  let drawer = cx.memo(move || active_drawer(frame.get(), music_frame.get(), volume_eff.get()));
+  let drawer = cx.memo(move || {
+    active_drawer(&[
+      frame.get(),
+      music_frame.get(),
+      volume_eff.get(),
+      cc_frame.get(),
+      clip_frame.get(),
+    ])
+  });
 
   let key = cx.memo(move || format!("{:?}|{:?}", config::bar(), config::palette()));
 
@@ -137,7 +169,7 @@ pub fn bar(cx: &Cx, output: &Output) -> PanelWindow {
     let cf = frame.get();
     let mf = music_frame.get();
     let pick_music = pick_music_drawer(cf, mf);
-    let f = active_drawer(cf, mf, volume_eff.get());
+    let f = drawer.get();
     let radius = b.radius;
     let panel = if f.active {
       calendar::panel_region(&f)
@@ -427,8 +459,18 @@ pub fn bar(cx: &Cx, output: &Output) -> PanelWindow {
                 .justify(Justify::End)
                 .align(Align::Center)
                 .gap(up(2.0, scale))
-                .child(clipboard_button(cx, scale))
-                .child(status),
+                .child(
+                  Row::new()
+                    .geometry(clipboard_rect)
+                    .align(Align::Center)
+                    .child(clipboard_button(cx, scale)),
+                )
+                .child(
+                  Row::new()
+                    .geometry(right_rect)
+                    .align(Align::Center)
+                    .child(status),
+                ),
             )
         };
         Button::new(inner)
@@ -441,6 +483,8 @@ pub fn bar(cx: &Cx, output: &Output) -> PanelWindow {
 
   let calendar_content = calendar::content(cx, cal_open, frame);
   let music_content = music::content(cx, music_frame);
+  let cc_content = cc::content(cx, cc_frame);
+  let clipboard_content = clipboard::content(cx, clip_open, clip_frame);
   let volume_content = osd::content(
     cx,
     osd::VolumeDrawer {
@@ -449,8 +493,24 @@ pub fn bar(cx: &Cx, output: &Output) -> PanelWindow {
       muted: volume.muted,
     },
   );
-  let any_open = cx.signal(false);
-  cx.effect(move || any_open.set(cal_open.get() || mus_open.get()));
+  let key_open = cx.signal(false);
+  let grab_open = cx.signal(false);
+  cx.effect(move || {
+    let calendar_or_music = cal_open.get() || mus_open.get();
+    key_open.set(
+      calendar_or_music
+        || (!config::bar().split && (cc_open.get() || clip_open.get())),
+    );
+    grab_open.set(calendar_or_music);
+  });
+  let catcher_active = cx.memo(move || {
+    !config::bar().split && (cc_open.get() || clip_open.get())
+  });
+  let catcher_output = output.clone();
+  cx.lazy_window(
+    move || catcher_active.get(),
+    move |cx| panels::single_drawer_catcher(cx, &catcher_output, cc_open, clip_open),
+  );
 
   PanelWindow::new(output)
     .anchors(Edge::Top | Edge::Left | Edge::Right)
@@ -472,13 +532,13 @@ pub fn bar(cx: &Cx, output: &Output) -> PanelWindow {
     .blur(blur)
     .mask(mask)
     .keyboard_focus(move || {
-      if cal_open.get() || mus_open.get() {
+      if key_open.get() {
         KeyboardFocus::Exclusive
       } else {
         KeyboardFocus::None
       }
     })
-    .focus_grab(any_open)
+    .focus_grab(grab_open)
     .on_key(move |_cx, event| {
       if event.key == Key::Escape {
         if cal_open.get_untracked() {
@@ -488,6 +548,16 @@ pub fn bar(cx: &Cx, output: &Output) -> PanelWindow {
         if mus_open.get_untracked() {
           mus_open.set(false);
           return true;
+        }
+        if !config::bar().split {
+          if cc_open.get_untracked() {
+            cc_open.set(false);
+            return true;
+          }
+          if clip_open.get_untracked() {
+            clip_open.set(false);
+            return true;
+          }
         }
       }
       false
@@ -499,6 +569,8 @@ pub fn bar(cx: &Cx, output: &Output) -> PanelWindow {
         .child(content)
         .child(calendar_content)
         .child(music_content)
+        .child(cc_content)
+        .child(clipboard_content)
         .child(volume_content),
     )
 }
