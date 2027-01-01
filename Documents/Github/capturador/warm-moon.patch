@@ -464,8 +464,124 @@ index e780c44..e8a1681 100644
  };
  #[allow(unused_imports)]
  pub use plan::{
+diff --git a/src/hotkeys/model.rs b/src/hotkeys/model.rs
+index c0e635a..5a6fc29 100644
+--- a/src/hotkeys/model.rs
++++ b/src/hotkeys/model.rs
+@@ -83,6 +83,21 @@ impl ParsedShortcut {
+         self.control || self.alt
+     }
+ 
++    /// Teclas que pueden usarse solas como atajo global: las funciones
++    /// `F1`–`F24` y `Print Screen`. El resto de teclas necesita `Ctrl` o `Alt`.
++    pub fn allows_standalone_global(&self) -> bool {
++        if self.control || self.alt || self.shift || self.super_key {
++            return false;
++        }
++        if self.key == "printscreen" {
++            return true;
++        }
++        self.key
++            .strip_prefix('f')
++            .and_then(|rest| rest.parse::<u8>().ok())
++            .is_some_and(|number| (1..=24).contains(&number))
++    }
++
+     /// Cadena canónica para `rune::Shortcut::from_str`.
+     pub fn canonical(&self) -> String {
+         let mut parts = Vec::with_capacity(5);
+@@ -134,32 +149,74 @@ pub enum ShortcutSpecError {
+     ReservedForLocalEditing,
+ }
+ 
+-impl fmt::Display for ShortcutSpecError {
+-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
++impl ShortcutSpecError {
++    /// Texto visible en el idioma pedido.
++    pub fn localized(&self, english: bool) -> String {
++        if english {
++            return match self {
++                Self::Empty => "The shortcut is empty.".into(),
++                Self::EmptyPart => {
++                    "The shortcut has a “+” separator with no key or modifier.".into()
++                }
++                Self::DuplicateModifier(modifier) => {
++                    format!(
++                        "The modifier “{}” is repeated.",
++                        modifier_name(*modifier, true)
++                    )
++                }
++                Self::MissingModifier => {
++                    "Use Ctrl or Alt, or a function key (F1–F24) or Print Screen.".into()
++                }
++                Self::MissingKey => "The shortcut is missing its final key.".into(),
++                Self::MultipleKeys { first, second } => {
++                    format!("Only one final key is allowed; found “{first}” and “{second}”.")
++                }
++                Self::UnknownKey(key) => format!("“{key}” is not a recognized key."),
++                Self::ReservedForLocalEditing => {
++                    "“Ctrl+S” is the window's local shortcut; it is not registered globally.".into()
++                }
++            };
++        }
+         match self {
+-            Self::Empty => f.write_str("El atajo está vacío."),
+-            Self::EmptyPart => {
+-                f.write_str("El atajo tiene un separador «+» sin tecla o modificador.")
+-            }
++            Self::Empty => "El atajo está vacío.".into(),
++            Self::EmptyPart => "El atajo tiene un separador «+» sin tecla o modificador.".into(),
+             Self::DuplicateModifier(modifier) => {
+-                write!(f, "El modificador «{modifier}» está repetido.")
++                format!(
++                    "El modificador «{}» está repetido.",
++                    modifier_name(*modifier, false)
++                )
+             }
+             Self::MissingModifier => {
+-                f.write_str("El atajo debe incluir Ctrl o Alt además de la tecla.")
++                "El atajo debe incluir Ctrl o Alt, o ser F1–F24 / Impr Pant.".into()
++            }
++            Self::MissingKey => "Falta la tecla final del atajo.".into(),
++            Self::MultipleKeys { first, second } => {
++                format!("Solo se admite una tecla final; se encontraron «{first}» y «{second}».")
+             }
+-            Self::MissingKey => f.write_str("Falta la tecla final del atajo."),
+-            Self::MultipleKeys { first, second } => write!(
+-                f,
+-                "Solo se admite una tecla final; se encontraron «{first}» y «{second}»."
+-            ),
+-            Self::UnknownKey(key) => write!(f, "«{key}» no es una tecla reconocida."),
++            Self::UnknownKey(key) => format!("«{key}» no es una tecla reconocida."),
+             Self::ReservedForLocalEditing => {
+-                f.write_str("«Ctrl+S» es el atajo local de la ventana; no se registra globalmente.")
++                "«Ctrl+S» es el atajo local de la ventana; no se registra globalmente.".into()
+             }
+         }
+     }
+ }
+ 
++fn modifier_name(modifier: Modifier, english: bool) -> &'static str {
++    match (modifier, english) {
++        (Modifier::Control, _) => "Ctrl",
++        (Modifier::Alt, _) => "Alt",
++        (Modifier::Shift, true) => "Shift",
++        (Modifier::Shift, false) => "Mayús",
++        (Modifier::Super, _) => "Windows",
++    }
++}
++
++impl fmt::Display for ShortcutSpecError {
++    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
++        f.write_str(&self.localized(false))
++    }
++}
++
+ impl std::error::Error for ShortcutSpecError {}
+ 
+ fn display_key(key: &str) -> String {
 diff --git a/src/hotkeys/parse.rs b/src/hotkeys/parse.rs
-index 35eb590..9396913 100644
+index 35eb590..ea6290f 100644
 --- a/src/hotkeys/parse.rs
 +++ b/src/hotkeys/parse.rs
 @@ -43,6 +43,50 @@ pub fn translate_part(part: &str) -> String {
@@ -519,6 +635,15 @@ index 35eb590..9396913 100644
  /// Traduce una cadena completa conservando el separador `+`.
  pub fn translate_chord(chord: &str) -> String {
      chord
+@@ -159,7 +203,7 @@ pub fn parse(chord: &str) -> Result<ParsedShortcut, ShortcutSpecError> {
+         super_key,
+         key,
+     };
+-    if !parsed.has_required_modifier() {
++    if !parsed.has_required_modifier() && !parsed.allows_standalone_global() {
+         return Err(ShortcutSpecError::MissingModifier);
+     }
+     Ok(parsed)
 @@ -200,6 +244,20 @@ mod tests {
      use super::*;
      use crate::hotkeys::{Modifier, ShortcutSpecError, registration_spec_for};
@@ -540,6 +665,37 @@ index 35eb590..9396913 100644
      // 2
      #[test]
      fn spanish_and_english_tokens_translate() {
+@@ -228,12 +286,15 @@ mod tests {
+ 
+     // 4
+     #[test]
+-    fn key_only_is_rejected() {
++    fn plain_letters_need_a_modifier_but_function_keys_and_printscreen_work() {
+         assert_eq!(parse("s"), Err(ShortcutSpecError::MissingModifier));
+-        assert_eq!(parse("f11"), Err(ShortcutSpecError::MissingModifier));
++        assert_eq!(parse("f11").unwrap().canonical(), "f11");
++        assert_eq!(parse("f12").unwrap().canonical(), "f12");
++        assert_eq!(parse("F24").unwrap().canonical(), "f24");
++        assert_eq!(parse("printscreen").unwrap().canonical(), "printscreen");
+         assert_eq!(
+-            parse("printscreen"),
+-            Err(ShortcutSpecError::MissingModifier)
++            parse("f25"),
++            Err(ShortcutSpecError::UnknownKey("f25".into()))
+         );
+     }
+ 
+@@ -361,9 +422,6 @@ mod tests {
+             canonical_chord("Ctrl+print"),
+             canonical_chord("Ctrl+Impr Pant")
+         );
+-        assert_eq!(
+-            canonical_chord("prtsc"),
+-            Err(ShortcutSpecError::MissingModifier)
+-        );
++        assert_eq!(canonical_chord("prtsc").unwrap(), "printscreen");
+     }
+ }
 diff --git a/src/i18n.rs b/src/i18n.rs
 index 2d0fcdb..1bfada8 100644
 --- a/src/i18n.rs
@@ -1281,11 +1437,308 @@ index 72c444a..b02ec82 100644
          assert_eq!(Theme::from_code("claro"), None);
      }
  
+diff --git a/src/settings/actions.rs b/src/settings/actions.rs
+index df50781..a4955ba 100644
+--- a/src/settings/actions.rs
++++ b/src/settings/actions.rs
+@@ -8,6 +8,25 @@ use super::model::{chord_is_printscreen, conflict_notice, same_chord, validate_r
+ use super::state::{HotkeyField, Notice, NoticeKind, PrintScreenConfirm, Settings};
+ use crate::preferences::{HistoryRetention, Language, Preferences, Theme};
+ 
++fn english(language: Language) -> bool {
++    matches!(language, Language::En)
++}
++
++fn field_label(field: HotkeyField, language: Language) -> &'static str {
++    let lang = match language {
++        Language::Es => crate::settings_texts::Lang::Es,
++        Language::En => crate::settings_texts::Lang::En,
++    };
++    let key = match field {
++        HotkeyField::Capture => "settings.capture.shortcut",
++        HotkeyField::SessionToggle => "settings.hotkeys.session_toggle",
++        HotkeyField::SessionFinish => "settings.hotkeys.session_finish",
++        HotkeyField::SaveBatch => "settings.hotkeys.save_batch",
++        HotkeyField::CaptureFallback => "settings.capture.fallback_custom",
++    };
++    crate::settings_texts::label(key, lang)
++}
++
+ /// Cambio pedido desde el panel. El anfitrión decide qué persiste y qué registra.
+ #[derive(Clone, Debug, PartialEq, Eq)]
+ pub enum SettingsAction {
+@@ -110,17 +129,24 @@ impl Settings {
+         self.capture = Some(field);
+         self.reset_armed = false;
+         self.altgr_armed = None;
+-        self.notice = Some(Notice::info(format!(
+-            "Pulsa la combinación para «{}». Esc cancela.",
+-            field.label()
+-        )));
++        let language = self.prefs.language;
++        let label = field_label(field, language);
++        self.notice = Some(Notice::info(if english(language) {
++            format!("Press the shortcut for “{label}”. Esc cancels.")
++        } else {
++            format!("Pulsa la combinación para «{label}». Esc cancela.")
++        }));
+     }
+ 
+     /// Deja de esperar la combinación.
+     pub fn cancel_capture(&mut self) {
+         self.altgr_armed = None;
+         if self.capture.take().is_some() {
+-            self.notice = Some(Notice::info("Cambio de atajo cancelado."));
++            self.notice = Some(Notice::info(if english(self.prefs.language) {
++                "Shortcut change cancelled."
++            } else {
++                "Cambio de atajo cancelado."
++            }));
+         }
+     }
+ 
+@@ -157,15 +183,28 @@ impl Settings {
+             if self.printscreen_confirm != Some(which) {
+                 self.printscreen_confirm = Some(which);
+                 self.pending = None;
++                let en = english(self.prefs.language);
+                 self.notice = Some(Notice::info(match which {
+                     PrintScreenConfirm::Disable => {
+-                        "Pulsa otra vez para confirmar que Capturador use Impr Pant."
++                        if en {
++                            "Press again to confirm using Capturador for Print Screen."
++                        } else {
++                            "Pulsa otra vez para confirmar que Capturador use Impr Pant."
++                        }
+                     }
+                     PrintScreenConfirm::Restore => {
+-                        "Pulsa otra vez para confirmar la restauración de Impr Pant."
++                        if en {
++                            "Press again to confirm restoring Print Screen."
++                        } else {
++                            "Pulsa otra vez para confirmar la restauración de Impr Pant."
++                        }
+                     }
+                     PrintScreenConfirm::Discard => {
+-                        "Pulsa otra vez para descartar el respaldo de Impr Pant."
++                        if en {
++                            "Press again to confirm discarding the Print Screen backup."
++                        } else {
++                            "Pulsa otra vez para descartar el respaldo de Impr Pant."
++                        }
+                     }
+                 }));
+                 return;
+@@ -175,12 +214,14 @@ impl Settings {
+         if let SettingsAction::SetHotkey { field, value } = &action {
+             let trimmed = value.trim();
+             if trimmed.is_empty() {
+-                self.notice = Some(Notice::warning(
+-                    "El atajo no puede quedar vacío; se conserva el anterior.",
+-                ));
++                self.notice = Some(Notice::warning(if english(self.prefs.language) {
++                    "The shortcut cannot be empty; the previous one is kept."
++                } else {
++                    "El atajo no puede quedar vacío; se conserva el anterior."
++                }));
+                 return;
+             }
+-            if let Err(error) = validate_recorded_hotkey(trimmed) {
++            if let Err(error) = validate_recorded_hotkey(trimmed, self.prefs.language) {
+                 self.notice = Some(Notice::warning(error));
+                 return;
+             }
+@@ -190,9 +231,11 @@ impl Settings {
+                 && self.prefs.hotkeys.capture_uses_printscreen()
+                 && same_chord(trimmed, &self.prefs.hotkeys.capture)
+             {
+-                self.notice = Some(Notice::warning(
+-                    "La alternativa no puede ser el mismo atajo que «Capturar».",
+-                ));
++                self.notice = Some(Notice::warning(if english(self.prefs.language) {
++                    "The fallback cannot be the same shortcut as “Capture”."
++                } else {
++                    "La alternativa no puede ser el mismo atajo que «Capturar»."
++                }));
+                 return;
+             }
+             // AltGr es Ctrl+Alt: si la combinación escribe un carácter en la
+@@ -215,14 +258,19 @@ impl Settings {
+                         Language::En => crate::settings_texts::Lang::En,
+                     };
+                     let warning = crate::settings_texts::detail("settings.printscreen.altgr", lang)
+-                        .unwrap_or(
+-                            "«{chord}» escribe «{char}» (AltGr = Ctrl+Alt); confirma otra vez.",
+-                        )
++                        .unwrap_or(if english(self.prefs.language) {
++                            "“{chord}” types “{char}” (AltGr = Ctrl+Alt); confirm again."
++                        } else {
++                            "«{chord}» escribe «{char}» (AltGr = Ctrl+Alt); confirma otra vez."
++                        })
+                         .replace("{chord}", trimmed)
+                         .replace("{char}", &character.to_string());
+-                    self.notice = Some(Notice::warning(format!(
+-                        "{warning} Pulsa otra vez para usarla igualmente."
+-                    )));
++                    let confirm = if english(self.prefs.language) {
++                        "Press again to use it anyway."
++                    } else {
++                        "Pulsa otra vez para usarla igualmente."
++                    };
++                    self.notice = Some(Notice::warning(format!("{warning} {confirm}")));
+                     return;
+                 }
+             }
+@@ -233,9 +281,11 @@ impl Settings {
+                 if self.printscreen_confirm != Some(PrintScreenConfirm::Disable) {
+                     self.printscreen_confirm = Some(PrintScreenConfirm::Disable);
+                     self.pending = None;
+-                    self.notice = Some(Notice::info(
+-                        "Pulsa otra vez para confirmar que Capturador use Impr Pant.",
+-                    ));
++                    self.notice = Some(Notice::info(if english(self.prefs.language) {
++                        "Press again to confirm using Capturador for Print Screen."
++                    } else {
++                        "Pulsa otra vez para confirmar que Capturador use Impr Pant."
++                    }));
+                     return;
+                 }
+                 self.printscreen_confirm = None;
+@@ -266,9 +316,11 @@ impl Settings {
+ 
+         if matches!(&action, SettingsAction::ResetDefaults) && !self.reset_armed {
+             self.reset_armed = true;
+-            self.notice = Some(Notice::info(
+-                "Restablecer valores: confirma con otra pulsación o Enter.",
+-            ));
++            self.notice = Some(Notice::info(if english(self.prefs.language) {
++                "Reset settings: confirm with another press or Enter."
++            } else {
++                "Restablecer valores: confirma con otra pulsación o Enter."
++            }));
+             return;
+         }
+ 
+@@ -306,9 +358,11 @@ impl Settings {
+         }
+ 
+         self.notice = match &action {
+-            SettingsAction::ResetDefaults => Some(Notice::info(
+-                "Valores predeterminados restablecidos: tema del sistema, español y atajos originales.",
+-            )),
++            SettingsAction::ResetDefaults => Some(Notice::info(if english(self.prefs.language) {
++                "Defaults restored: system theme, Spanish and original shortcuts."
++            } else {
++                "Valores predeterminados restablecidos: tema del sistema, español y atajos originales."
++            })),
+             SettingsAction::Close => self.notice.take(),
+             _ => conflict_notice(&self.prefs),
+         };
+diff --git a/src/settings/model.rs b/src/settings/model.rs
+index 46e92a6..e525f11 100644
+--- a/src/settings/model.rs
++++ b/src/settings/model.rs
+@@ -3,7 +3,7 @@
+ //! Conflictos internos, validación de atajos y conversión de una pulsación a
+ //! su especificación canónica. Sin Rune ni efectos.
+ 
+-use super::state::{HotkeyField, Notice};
++use super::state::Notice;
+ use crate::preferences::{HotkeyConflict, Hotkeys, Preferences, find_conflicts};
+ use rune::{Chord, ChordKey, ChordMod, Key, KeyEvent};
+ 
+@@ -13,13 +13,39 @@ use rune::{Chord, ChordKey, ChordMod, Key, KeyEvent};
+ 
+ pub(super) fn conflict_notice(prefs: &Preferences) -> Option<Notice> {
+     let conflict = all_hotkey_conflicts(&prefs.hotkeys).into_iter().next()?;
+-    Some(Notice::warning(format!(
+-        "Atajo repetido: «{}» está en «{}» y en «{}». La app no podrá registrar los dos; \
+-         cambia uno para evitarlo.",
+-        conflict.normalized,
+-        HotkeyField::label_for(conflict.first),
+-        HotkeyField::label_for(conflict.second)
+-    )))
++    let english = matches!(prefs.language, crate::preferences::Language::En);
++    Some(Notice::warning(if english {
++        format!(
++            "Duplicate shortcut: “{}” is used by “{}” and “{}”. The app cannot register both; change one to avoid it.",
++            conflict.normalized,
++            field_label(conflict.first, true),
++            field_label(conflict.second, true)
++        )
++    } else {
++        format!(
++            "Atajo repetido: «{}» está en «{}» y en «{}». La app no podrá registrar los dos; cambia uno para evitarlo.",
++            conflict.normalized,
++            field_label(conflict.first, false),
++            field_label(conflict.second, false)
++        )
++    }))
++}
++
++fn field_label(id: &str, english: bool) -> &'static str {
++    let lang = if english {
++        crate::settings_texts::Lang::En
++    } else {
++        crate::settings_texts::Lang::Es
++    };
++    let key = match id {
++        "capture" => "settings.capture.shortcut",
++        "session_toggle" => "settings.hotkeys.session_toggle",
++        "session_finish" => "settings.hotkeys.session_finish",
++        "save_batch" => "settings.hotkeys.save_batch",
++        "capture_fallback" => "settings.capture.fallback_custom",
++        _ => return crate::settings_texts::label("settings.hotkeys.capture", lang),
++    };
++    crate::settings_texts::label(key, lang)
+ }
+ 
+ /// Duplicados internos entre los atajos, incluida la alternativa **solo si
+@@ -72,14 +98,12 @@ pub(super) fn chord_is_printscreen(value: &str) -> bool {
+ /// Impr Pant sin modificadores es válido (en Windows va al hilo propio y en
+ /// Linux lo registra Rune); el resto pasa por `hotkeys::validate_global`, que
+ /// reserva `Ctrl+S` para la ventana.
+-pub(super) fn validate_recorded_hotkey(value: &str) -> Result<(), String> {
+-    // Impr Pant sin modificadores es válido aunque `hotkeys::parse` exija
+-    // Ctrl o Alt. El resto se valida con el analizador de Rune, que acepta más
+-    // teclas que el registro de hilo.
+-    if crate::hotkey_host::Chord::parse(value).is_ok_and(|chord| chord.is_bare_printscreen()) {
+-        return Ok(());
+-    }
+-    crate::hotkeys::validate_global(value).map_err(|error| error.to_string())?;
++pub(super) fn validate_recorded_hotkey(
++    value: &str,
++    language: crate::preferences::Language,
++) -> Result<(), String> {
++    let english = matches!(language, crate::preferences::Language::En);
++    crate::hotkeys::validate_global(value).map_err(|error| error.localized(english))?;
+     Ok(())
+ }
+ 
 diff --git a/src/settings/state.rs b/src/settings/state.rs
-index 6102456..b99b471 100644
+index 6102456..cbb592a 100644
 --- a/src/settings/state.rs
 +++ b/src/settings/state.rs
-@@ -354,6 +354,8 @@ pub struct Settings {
+@@ -115,18 +115,6 @@ impl HotkeyField {
+             Self::CaptureFallback => hotkeys.capture_fallback = value,
+         }
+     }
+-
+-    /// Etiqueta del atajo a partir del nombre estable en disco.
+-    pub(super) fn label_for(id: &str) -> &'static str {
+-        if id == Self::CaptureFallback.id() {
+-            return Self::CaptureFallback.label();
+-        }
+-        Self::ALL
+-            .into_iter()
+-            .find(|field| field.id() == id)
+-            .map(Self::label)
+-            .unwrap_or("otro atajo")
+-    }
+ }
+ 
+ /// Estado del anfitrión que la ventana de Ajustes muestra en solo lectura.
+@@ -354,6 +342,8 @@ pub struct Settings {
      /// Atajo Ctrl+Alt pendiente de confirmación porque escribe un carácter en
      /// la distribución activa (AltGr = Ctrl+Alt).
      pub(super) altgr_armed: Option<(HotkeyField, String)>,
@@ -1294,7 +1747,7 @@ index 6102456..b99b471 100644
  }
  
  impl Default for Settings {
-@@ -388,6 +390,7 @@ impl Settings {
+@@ -388,6 +378,7 @@ impl Settings {
              printscreen_confirm: None,
              layout_probe: Arc::new(crate::platform::active_layout_char),
              altgr_armed: None,
@@ -1302,7 +1755,7 @@ index 6102456..b99b471 100644
          }
      }
  
-@@ -396,6 +399,15 @@ impl Settings {
+@@ -396,6 +387,15 @@ impl Settings {
          &self.prefs
      }
  
@@ -1318,7 +1771,7 @@ index 6102456..b99b471 100644
      /// Última copia confirmada por el anfitrión.
      pub fn confirmed(&self) -> &Preferences {
          &self.confirmed
-@@ -511,10 +523,12 @@ mod tests {
+@@ -511,10 +511,12 @@ mod tests {
          assert!(settings.pending().is_none());
          assert!(settings.capturing().is_none());
          assert!(settings.conflicts().is_empty());
@@ -1451,7 +1904,7 @@ index b6bab0c..e7a8fa3 100644
          }
      }
 diff --git a/src/settings_texts.rs b/src/settings_texts.rs
-index 03f8eca..0821960 100644
+index 03f8eca..5583c2f 100644
 --- a/src/settings_texts.rs
 +++ b/src/settings_texts.rs
 @@ -197,10 +197,10 @@ pub const TEXTS: &[SettingText] = &[
@@ -1469,6 +1922,17 @@ index 03f8eca..0821960 100644
      },
      SettingText {
          key: "settings.capture.fallback_custom",
+@@ -388,8 +388,8 @@ pub const TEXTS: &[SettingText] = &[
+         label_en: "Press the shortcut keys",
+         hint_es: "Esc cancela el cambio.",
+         hint_en: "Esc cancels the change.",
+-        detail_es: "Modificadores y una tecla; valen letras, F1-F24 e Impr Pant. Los modificadores solos y las teclas multimedia no sirven.",
+-        detail_en: "Modifiers plus one key; letters, F1-F24 and Print Screen work. Lone modifiers and media keys do not.",
++        detail_es: "Modificadores y una tecla, o F1-F24 / Impr Pant solas. Los modificadores solos y las teclas multimedia no sirven.",
++        detail_en: "Modifiers plus one key, or F1–F24 / Print Screen alone. Lone modifiers and media keys do not work.",
+     },
+     SettingText {
+         key: "settings.hotkeys.save_batch",
 diff --git a/src/settings_view.rs b/src/settings_view.rs
 index 70c9e1c..f8fdea3 100644
 --- a/src/settings_view.rs
@@ -2379,7 +2843,7 @@ index f2a9da0..02728a6 100644
                  assert!(
                      (card.radius - 14.0).abs() < 0.01,
 diff --git a/src/ui/settings_bridge.rs b/src/ui/settings_bridge.rs
-index 2f4d2ad..2a8ffc5 100644
+index 2f4d2ad..75403b0 100644
 --- a/src/ui/settings_bridge.rs
 +++ b/src/ui/settings_bridge.rs
 @@ -10,6 +10,9 @@ use std::{
@@ -2432,6 +2896,166 @@ index 2f4d2ad..2a8ffc5 100644
                          }
                      }
                  };
+@@ -532,6 +540,55 @@ fn handle_runtime_settings_action(
+ /// informa como ocupado antes de aceptar el atajo. No se usa para Impr Pant sin
+ /// modificadores (va a su hilo) ni para combinaciones ya vivas (una permutación
+ /// la decide el plan atómico).
++/// Traduce al inglés los errores de validación/registro de atajos que produce
++/// el núcleo en español. Conserva el texto original para el idioma español.
++fn localize_shortcut_error(error: &str, english: bool) -> String {
++    if !english {
++        return error.to_string();
++    }
++    let text = error
++        .replace("El atajo está vacío.", "The shortcut is empty.")
++        .replace(
++            "El atajo tiene un separador «+» sin tecla o modificador.",
++            "The shortcut has a “+” separator with no key or modifier.",
++        )
++        .replace(
++            "El atajo debe incluir Ctrl o Alt además de la tecla.",
++            "Use Ctrl or Alt, or a function key (F1–F24) or Print Screen.",
++        )
++        .replace(
++            "El atajo debe incluir Ctrl o Alt, o ser F1–F24 / Impr Pant.",
++            "Use Ctrl or Alt, or a function key (F1–F24) or Print Screen.",
++        )
++        .replace(
++            "Falta la tecla final del atajo.",
++            "The shortcut is missing its final key.",
++        )
++        .replace(
++            "«Ctrl+S» es el atajo local de la ventana; no se registra globalmente.",
++            "“Ctrl+S” is the window's local shortcut; it is not registered globally.",
++        )
++        .replace(
++            " ya está en uso; elige otra combinación.",
++            " is already in use; choose another combination.",
++        )
++        .replace(" no es un atajo válido: ", " is not a valid shortcut: ")
++        .replace(" no es una tecla reconocida.", " is not a recognized key.")
++        .replace("«", "“")
++        .replace("»", "”");
++    if let Some(rest) = text.strip_prefix("El modificador “")
++        && let Some(modifier) = rest.strip_suffix("” está repetido.")
++    {
++        return format!("The modifier “{modifier}” is repeated.");
++    }
++    if let Some(rest) = text.strip_prefix("Solo se admite una tecla final; se encontraron ")
++        && let Some(found) = rest.strip_suffix('.')
++    {
++        return format!("Only one final key is allowed; found {found}.");
++    }
++    text
++}
++
+ fn probe_hotkey_in_panel(handle: &AppHandle<State>, value: &str) -> Result<(), String> {
+     probe_hotkey(value, |candidate| {
+         let shortcut = parse_hotkey(candidate)?;
+@@ -559,7 +616,7 @@ pub(super) fn settings_callback(
+         // registrado. Las combinaciones ya vivas se saltan porque una
+         // permutación la resuelve el plan atómico.
+         if let settings::SettingsAction::SetHotkey { field, value } = &action {
+-            let (already_live, matters_now) = match shared.lock() {
++            let (already_live, matters_now, language) = match shared.lock() {
+                 Ok(guard) => (
+                     hotkey_values(&guard)
+                         .iter()
+@@ -569,6 +626,7 @@ pub(super) fn settings_callback(
+                     // Impr Pant: fuera de ese caso no hace falta que esté libre.
+                     *field != settings::HotkeyField::CaptureFallback
+                         || guard.hotkeys.capture_uses_printscreen(),
++                    guard.language,
+                 ),
+                 Err(_) => return,
+             };
+@@ -576,7 +634,14 @@ pub(super) fn settings_callback(
+                 && !already_live
+                 && let Err(error) = probe_hotkey_in_panel(&panel_handle, value)
+             {
+-                let message = format!("No se pudo usar «{value}»: {error}");
++                let english = matches!(language, crate::preferences::Language::En);
++                let shown = crate::hotkeys::display_chord(value, !english);
++                let detail = localize_shortcut_error(&error, english);
++                let message = if english {
++                    format!("Could not use “{shown}”: {detail}")
++                } else {
++                    format!("No se pudo usar «{shown}»: {detail}")
++                };
+                 let settings = settings_handle.clone();
+                 // Nunca `update` dentro del callback (reentrada): se avisa
+                 // desde un hilo, igual que el resto del puente.
+@@ -632,6 +697,8 @@ pub(super) fn settings_callback(
+             if let Ok(mut guard) = shared.lock() {
+                 *guard = before.clone();
+             }
++            let english = matches!(before.language, crate::preferences::Language::En);
++            let error = localize_shortcut_error(&error, english);
+             let worker_settings = settings_handle.clone();
+             let panel = panel_handle.clone();
+             let revert = before;
+@@ -640,15 +707,19 @@ pub(super) fn settings_callback(
+                 .spawn(move || {
+                     let for_settings = error.clone();
+                     let for_panel = error;
+-                    worker_settings.update(move |s, _| {
+-                        s.reject(format!("No se pudo aplicar: {for_settings}"))
+-                    });
++                    let prefix = if english {
++                        "Could not apply"
++                    } else {
++                        "No se pudo aplicar"
++                    };
++                    worker_settings
++                        .update(move |s, _| s.reject(format!("{prefix}: {for_settings}")));
+                     panel.update(move |s, _| {
+                         s.preferences = revert;
+                         // La reversión puede fallar: la fila del atajo no debe
+                         // seguir diciendo «aceptado» si ya no está registrado.
+                         s.sync_registrations_from_live(&indices, Some(&for_panel));
+-                        s.message = format!("No se pudo aplicar: {for_panel}");
++                        s.message = format!("{prefix}: {for_panel}");
+                         s.sync_hud();
+                     });
+                 });
+@@ -720,6 +791,7 @@ fn settings_save_completion(
+     was_capture_change: bool,
+     fallback_change: bool,
+ ) -> SaveCompletion {
++    let english = matches!(revert.language, crate::preferences::Language::En);
+     Box::new(move |outcome| match outcome {
+         Ok(()) => {
+             let for_settings = shared
+@@ -776,11 +848,15 @@ fn settings_save_completion(
+                     *guard = revert.clone();
+                 }
+             }
+-            let for_settings = error.clone();
+-            let for_panel = error;
+-            post_settings(&settings_handle, move |s| {
+-                s.reject(format!("No se pudo aplicar: {for_settings}"))
+-            });
++            let error = localize_shortcut_error(&error, english);
++            let prefix = if english {
++                "Could not apply"
++            } else {
++                "No se pudo aplicar"
++            };
++            let for_settings = format!("{prefix}: {error}");
++            let for_panel = for_settings.clone();
++            post_settings(&settings_handle, move |s| s.reject(for_settings));
+             post_panel(&panel_handle, move |s| {
+                 if !superseded {
+                     s.preferences = revert;
+@@ -788,7 +864,7 @@ fn settings_save_completion(
+                     // seguir diciendo «aceptado» si ya no está registrado.
+                     s.sync_registrations_from_live(&indices, Some(&for_panel));
+                 }
+-                s.message = format!("No se pudo aplicar: {for_panel}");
++                s.message = for_panel;
+                 s.sync_hud();
+             });
+         }
 diff --git a/src/ui/tests.rs b/src/ui/tests.rs
 index a2d089f..9773fd6 100644
 --- a/src/ui/tests.rs
