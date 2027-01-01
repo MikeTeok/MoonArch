@@ -1047,18 +1047,24 @@ fn build_card(
         .opacity((1.0 - fade.get()).clamp(0.0, 1.0))
     })
     .child(
-      Button::new(icon("view-app-grid-symbolic", side_icon, move || Some(WHITE)))
-        .accessible_name("Start")
-        .style(move || {
-          Style::new()
-            .padding(side_pad, side_pad)
-            .radius(side_radius)
-            .transition(FADE)
-        })
-        .hover_style(move || Style::new().background(highlight_med()))
-        .pressed_style(move || Style::new().scale(0.92))
-        .on_right_click(|cx| menus::dock_menu(cx))
-        .on_click(move |cx| state::toggle(cx, Panel::Launcher)),
+      Button::new(
+        Icon::new(IconSource::File(
+          "/usr/share/pixmaps/archlinux-logo.svg".into(),
+        ))
+        .size(side_icon)
+        .tint(move || Some(WHITE)),
+      )
+      .accessible_name("Start")
+      .style(move || {
+        Style::new()
+          .padding(side_pad, side_pad)
+          .radius(side_radius)
+          .transition(FADE)
+      })
+      .hover_style(move || Style::new().background(highlight_med()))
+      .pressed_style(move || Style::new().scale(0.92))
+      .on_right_click(|cx| menus::dock_menu(cx))
+      .on_click(move |cx| state::toggle(cx, Panel::Launcher)),
     )
     .child(
       Row::new().style(move || {
