@@ -352,6 +352,7 @@ hl.bind("XF86AudioPrev",  hl.dsp.exec_cmd("playerctl previous"),   { locked = tr
 
 -- Capturador global shortcuts (Hyprland GlobalShortcuts portal ids).
 hl.bind("F12", hl.dsp.exec_cmd("~/.local/bin/capturador-capture"))
+hl.bind("Print", hl.dsp.exec_cmd("~/.local/bin/capturador-capture"))
 hl.bind("Ctrl + Print", hl.dsp.global("com.capturador.Capturador:session-toggle"))
 hl.bind("Ctrl + Shift + Print", hl.dsp.global("com.capturador.Capturador:session-finish"))
 hl.bind("Ctrl + Shift + S", hl.dsp.global("com.capturador.Capturador:save-batch"))

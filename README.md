@@ -180,8 +180,10 @@ hicolor icon; the desktop entry is required so `xdg-desktop-portal` resolves the
 `com.capturador.Capturador` app id during Wayland `GlobalShortcuts` registration.
 Hyprland's `GlobalShortcuts` portal ignores the trigger sent by apps, so
 `Ctrl+Print` → `session-toggle`, `Ctrl+Shift+Print` → `session-finish`, and
-`Ctrl+Shift+S` → `save-batch` use explicit `hl.dsp.global` portal-id binds. `F12` runs
-the backed-up `~/.local/bin/capturador-capture` helper, which invokes
+`Ctrl+Shift+S` → `save-batch` use explicit `hl.dsp.global` portal-id binds. `F12` and
+`Print` both run the backed-up `~/.local/bin/capturador-capture` helper (some desktop
+keyboards emit Print Screen for the F12 key; the debug key log showed the user's F12
+arrived as xkb keycode 107/`KEY_SYSRQ`), which invokes
 `~/.local/bin/capturador --background --capture`: if Capturador is already running,
 Rune forwards the arguments through single-instance and the running app starts region
 capture (`43ad6ba`); if it is not running, Capturador starts hidden and captures
