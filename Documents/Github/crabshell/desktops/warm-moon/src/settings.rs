@@ -34,18 +34,20 @@ const NAV: [(&str, &[(&str, &str)]); 3] = [
     &[
       ("Theme", "applications-graphics-symbolic"),
       ("Icons", "view-grid-symbolic"),
+      ("Cursor", "input-mouse-symbolic"),
       ("Wallpaper", "preferences-desktop-wallpaper-symbolic"),
     ],
   ),
 ];
 
-const PAGE_TITLES: [(&str, &str); 7] = [
+const PAGE_TITLES: [(&str, &str); 8] = [
   ("Applications", "Choose which applications are pinned to the dock"),
   ("Appearance", "Dock size, spacing and corners"),
   ("Animation", "Interaction, motion and auto-hide timings"),
   ("Layout", "Bar style, size, spacing and reserved screen space"),
   ("Theme", "Palette presets, background opacity and individual colours"),
   ("Icons", "Choose the icon theme used by Warm Moon and desktop apps"),
+  ("Cursor", "Choose the pointer cursor theme and size"),
   ("Wallpaper", "Choose a wallpaper for every monitor, lock and login screen"),
 ];
 
@@ -72,11 +74,11 @@ pub fn panel(cx: &Cx, output: &Output, open: Signal<bool>) -> PanelWindow {
         .gap(2)
         .style(move || Style::new().width(CONTENT_W).height(48.0))
         .child(
-          Text::new(move || PAGE_TITLES[tab.get().min(6)].0.to_owned())
+          Text::new(move || PAGE_TITLES[tab.get().min(7)].0.to_owned())
             .style(move || Style::new().font(medium(19.0)).color(text())),
         )
         .child(
-          Text::new(move || PAGE_TITLES[tab.get().min(6)].1.to_owned())
+          Text::new(move || PAGE_TITLES[tab.get().min(7)].1.to_owned())
             .elide(Elide::End)
             .style(move || Style::new().font(sans(12.0)).color(muted())),
         ),
@@ -85,7 +87,7 @@ pub fn panel(cx: &Cx, output: &Output, open: Signal<bool>) -> PanelWindow {
       Stack::new()
         .style(move || Style::new().width(CONTENT_W).height(SCROLL_H))
         .children_keyed(
-          move || vec![tab.get().min(6)],
+          move || vec![tab.get().min(7)],
           |t: &usize| *t,
           move |cx, t: Memo<usize>| {
             let index = t.get();
@@ -536,6 +538,7 @@ fn build_page(cx: &Cx, index: usize) -> Column {
     3 => bar_page(cx),
     4 => theme_page(cx),
     5 => icons_page(cx),
+    6 => cursor_page(cx),
     _ => wallpaper_page(cx),
   }
 }
@@ -1447,6 +1450,88 @@ fn icons_page(cx: &Cx) -> Column {
     .child(note(
       "Apps that are already open may keep their old icons until they are reopened. No restart or reboot is needed for Warm Moon or newly opened apps.",
     ))
+}
+
+// --------------------------------------------------------------- Cursor page
+
+fn cursor_page(cx: &Cx) -> Column {
+  let menu = cx.signal(false);
+  let mut themes = crate::cursor::installed();
+  let current = config::cursor_theme();
+  if !themes.iter().any(|theme| theme == &current) {
+    themes.push(current.clone());
+    themes.sort_by_key(|theme| theme.to_lowercase());
+  }
+  let trigger = Button::new(
+    Row::new()
+      .align(Align::Center)
+      .gap(8)
+      .child(
+        Text::new(move || config::cursor_theme())
+          .style(move || Style::new().font(medium(12.5)).color(text())),
+      )
+      .child(icon("pan-down-symbolic", 14, move || Some(muted()))),
+  )
+  .accessible_name("Cursor theme")
+  .style(move || {
+    Style::new()
+      .padding(7, 12)
+      .radius(9.0)
+      .background(surface())
+      .border(1.0, border().with_alpha(0.35))
+      .transition(FADE)
+  })
+  .hover_style(move || Style::new().background(hover()))
+  .on_click(move |_| menu.update(|open| *open = !*open));
+
+  let mut options = option_list().visible(move || menu.get());
+  for theme in themes {
+    let selected_id = theme.clone();
+    let action_id = theme;
+    let m = menu;
+    options = options.child(option_button(
+      selected_id.clone(),
+      move || config::cursor_theme() == selected_id,
+      move |_| {
+        config::set_cursor_theme(&action_id);
+        m.set(false);
+      },
+    ));
+  }
+
+  let theme_row = setting_row(
+    "Cursor theme",
+    "Pointer theme used by Hyprland, GTK and desktop apps",
+    trigger,
+  );
+  let size_row = slider_row(
+    cx,
+    "Cursor size",
+    "Pointer size in logical pixels",
+    crate::cursor::MIN_SIZE,
+    crate::cursor::MAX_SIZE,
+    1.0,
+    |v| format!("{:.0} px", v),
+    || config::cursor_size(),
+    |v| config::set_cursor_size(v),
+    || true,
+  );
+
+  Column::new()
+    .gap(10)
+    .style(move || Style::new().width(ROW_W))
+    .child(section("CURSOR", vec![theme_row, size_row]))
+    .child(options)
+    .child(
+      note(
+        "Themes are read from ~/.local/share/icons, ~/.icons and /usr/share/icons. Selecting one applies live to Hyprland, GTK and desktop settings.",
+      )
+      .max_lines(2),
+    )
+    .child(
+      note("Newly launched apps use the new cursor immediately; already-open apps may need reopening.")
+        .max_lines(2),
+    )
 }
 
 // ------------------------------------------------------------- Wallpaper page

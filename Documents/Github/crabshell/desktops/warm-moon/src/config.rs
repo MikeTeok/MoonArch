@@ -441,6 +441,10 @@ pub struct Prefs {
   pub launcher_pinned: Option<Vec<String>>,
   /// Icon theme directory name, shared by the shell and desktop apps.
   pub icon_theme: String,
+  /// Cursor theme directory name, shared by Hyprland, GTK and desktop apps.
+  pub cursor_theme: String,
+  /// Cursor size in logical pixels.
+  pub cursor_size: f32,
 }
 
 impl Default for Prefs {
@@ -457,6 +461,8 @@ impl Default for Prefs {
       ],
       launcher_pinned: None,
       icon_theme: crate::icons::DEFAULT.to_owned(),
+      cursor_theme: crate::cursor::DEFAULT_THEME.to_owned(),
+      cursor_size: crate::cursor::DEFAULT_SIZE,
     }
   }
 }
@@ -469,6 +475,8 @@ struct Derived {
   pinned: Memo<Vec<String>>,
   launcher_pinned: Memo<Vec<String>>,
   icon_theme: Memo<String>,
+  cursor_theme: Memo<String>,
+  cursor_size: Memo<f32>,
 }
 
 thread_local! {
@@ -497,6 +505,8 @@ pub fn install(cx: &Cx) -> Signal<Prefs> {
       prefs.with(|p| p.launcher_pinned.clone().unwrap_or_default())
     }),
     icon_theme: cx.memo(move || prefs.with(|p| p.icon_theme.clone())),
+    cursor_theme: cx.memo(move || prefs.with(|p| p.cursor_theme.clone())),
+    cursor_size: cx.memo(move || prefs.with(|p| p.cursor_size)),
   };
   PREFS.with(|slot| *slot.borrow_mut() = Some(prefs));
   DERIVED.with(|slot| *slot.borrow_mut() = Some(derived));
@@ -552,6 +562,14 @@ pub fn icon_theme() -> String {
   DERIVED.with(|slot| slot.borrow().as_ref().expect("config::install").icon_theme.get())
 }
 
+pub fn cursor_theme() -> String {
+  DERIVED.with(|slot| slot.borrow().as_ref().expect("config::install").cursor_theme.get())
+}
+
+pub fn cursor_size() -> f32 {
+  DERIVED.with(|slot| slot.borrow().as_ref().expect("config::install").cursor_size.get())
+}
+
 pub fn update(f: impl FnOnce(&mut Prefs)) {
   signal().update(f);
 }
@@ -577,6 +595,27 @@ pub fn set_icon_theme(theme: &str) {
   if !theme.is_empty() && !theme.contains('/') {
     update(|p| p.icon_theme = theme.to_owned());
   }
+}
+
+pub fn set_cursor_theme(theme: &str) {
+  let theme = theme.trim();
+  if !theme.is_empty()
+    && !theme.contains('/')
+    && !theme.contains('\n')
+    && !theme.contains('\r')
+    && !theme.contains('"')
+    && !theme.contains('\\')
+  {
+    update(|p| p.cursor_theme = theme.to_owned());
+  }
+}
+
+pub fn set_cursor_size(size: f32) {
+  update(|p| {
+    p.cursor_size = size
+      .round()
+      .clamp(crate::cursor::MIN_SIZE, crate::cursor::MAX_SIZE)
+  });
 }
 
 pub fn pin(id: &str) {

@@ -55,8 +55,9 @@ excluded files.
 - Compiled binaries and `target/` build directories.
 - Caches, browser profiles, app databases/logs, shell history, and machine-local state.
 - Secrets and tokens such as `.config/opencode/service.json`.
-- External icon/font packages (MacTahoe, Iosevka, Noto CJK) and system files under
-  `/etc` and `/usr/local`; the greeter installer recreates its system files.
+- External icon/font/cursor packages (MacTahoe, BreezeX-RosePineDawn-Linux cursors,
+  Iosevka, Noto CJK) and system files under `/etc` and `/usr/local`; the greeter
+  installer recreates its system files.
 
 ## Hyprland tips
 

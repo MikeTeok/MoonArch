@@ -7,6 +7,7 @@ mod calendar;
 mod cc;
 mod clipboard;
 mod config;
+mod cursor;
 mod dock;
 mod gtk;
 mod icons;
@@ -94,6 +95,7 @@ fn main() {
     let icon_theme = config::icon_theme();
     cx.set_icon_theme(icon_theme.clone());
     icons::apply_to_desktop(&icon_theme);
+    cursor::apply_to_desktop(&config::cursor_theme(), config::cursor_size());
     gtk::apply_to_desktop(&config::palette(), config::opacity(), true);
     sync_opencode_theme(&config::palette());
     cx.on_change(
@@ -101,6 +103,13 @@ fn main() {
       move |cx, theme| {
         cx.set_icon_theme(theme.clone());
         icons::apply_to_desktop(theme);
+      },
+    );
+    cx.on_change(
+      move || Some((config::cursor_theme(), config::cursor_size())),
+      move |_cx, settings| {
+        let (theme, size) = settings;
+        cursor::apply_to_desktop(theme, *size);
       },
     );
     cx.on_change(

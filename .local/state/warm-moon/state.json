@@ -1,10 +1,14 @@
 {
   "crabshell::launches": {
-    "app.liten.Gram": 1,
-    "cajonera": 3,
-    "rio": 4,
-    "wallpaper-picker": 1,
-    "zen": 14
+    "app.liten.Gram": 13,
+    "cajonera": 22,
+    "com.capturador.Capturador": 1,
+    "fcitx5-configtool": 1,
+    "htop": 3,
+    "kbd-layout-viewer5": 1,
+    "rio": 6,
+    "wallpaper-picker": 2,
+    "zen": 51
   },
   "warm-moon preferences": {
     "bar": {
@@ -12,11 +16,13 @@
       "horizontal_gap": 6.0,
       "radius": 12.0,
       "reserve": true,
-      "reserve_gap": 5.0,
+      "reserve_gap": 0.0,
       "shadow": true,
       "split": true,
       "vertical_gap": 6.0
     },
+    "cursor_size": 30.0,
+    "cursor_theme": "BreezeX-RosePineDawn-Linux",
     "dock": {
       "bounce_time": 300.0,
       "click_time": 300.0,
@@ -25,16 +31,22 @@
       "gap": 3.0,
       "glow_time": 300.0,
       "hide_time": 250.0,
-      "icon_size": 44.0,
+      "icon_size": 45.0,
       "move_time": 450.0,
       "radius": 20.0,
-      "zoom_amount": 20.0,
+      "zoom_amount": 12.0,
       "zoom_time": 150.0
     },
     "icon_theme": "MacTahoe-dark",
+    "launcher_pinned": [
+      "rio",
+      "zen",
+      "cajonera",
+      "app.liten.Gram"
+    ],
     "opacity": 60.0,
     "palette": {
-      "accent": "#c4a7e7",
+      "accent": "#f6c177",
       "active": "#ea9a97",
       "base": "#232136",
       "border": "#56526e",
@@ -47,10 +59,10 @@
       "text": "#e0def4"
     },
     "pinned": [
-      "app.liten.Gram",
       "rio",
       "zen",
-      "cajonera"
+      "cajonera",
+      "app.liten.Gram"
     ]
   },
   "warm-moon wallpaper": "/home/miketeok/Pictures/pink-clouds.jpg"

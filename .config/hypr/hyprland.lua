@@ -56,8 +56,9 @@ end)
 
 -- See https://wiki.hypr.land/configuring/core/environment-variables/
 
-hl.env("XCURSOR_SIZE", "24")
-hl.env("HYPRCURSOR_SIZE", "24")
+hl.env("XCURSOR_THEME", "BreezeX-RosePineDawn-Linux")
+hl.env("XCURSOR_SIZE", "30")
+hl.env("HYPRCURSOR_SIZE", "30")
 
 -- fcitx5 input method for Chinese / Korean (Wayland and XWayland apps)
 hl.env("XMODIFIERS", "@im=fcitx")

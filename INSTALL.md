@@ -68,6 +68,11 @@ paru -S --needed zen-browser-bin oh-my-posh-bin
   cd ~/Documents/Github/MacTahoe-icon-theme && ./install.sh
   ```
   The backup selects `MacTahoe-dark` in GTK/settings.
+- **Cursor theme** (not backed up): the backup selects
+  `BreezeX-RosePineDawn-Linux` at size 30. Install that theme into
+  `~/.local/share/icons/BreezeX-RosePineDawn-Linux/` (it must contain a `cursors/`
+  folder); Warm Moon Settings → Cursor can then select it. Other installed cursor
+  themes appear in the same list.
 - **Fonts:** `Rubik-VF.ttf` is backed up in `.local/share/fonts/`. The Rio config also
   uses **Iosevka Comfy Wide Fixed** and **Iosevka Nerd Font** (not backed up because
   they are large TTFs). Install them into `~/.local/share/fonts/` (upstream Iosevka /
