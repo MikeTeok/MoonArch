@@ -80,7 +80,8 @@ paru -S --needed zen-browser-bin oh-my-posh-bin
   `~/.local/bin/aurora -> ~/.local/share/aurora/aurora`. The backed-up desktop
   entry/icon are restored by `restore.sh`; the executable path matches this layout.
   The Warm Moon theme is restored under `.config/steaminrust/themes/warm-moon/`.
-  Select **Warm Moon** in Aurora **Settings → Appearance** if it isn't active.
+  Select **Warm Moon** in Aurora **Settings → Appearance**, or from Warm Moon
+  **Settings → Shell → Aurora** if it isn't active.
 - **Fonts:** `Rubik-VF.ttf` is backed up in `.local/share/fonts/`. The Rio config also
   uses **Iosevka Comfy Wide Fixed** and **Iosevka Nerd Font** (not backed up because
   they are large TTFs). Install them into `~/.local/share/fonts/` (upstream Iosevka /

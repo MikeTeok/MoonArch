@@ -2,6 +2,7 @@
 //! bar and dock, Windows 11 style launcher, wallpaper settings, calendar,
 //! music panel, control center, volume pill and lock screen.
 
+mod aurora;
 mod bar;
 mod calendar;
 mod cc;

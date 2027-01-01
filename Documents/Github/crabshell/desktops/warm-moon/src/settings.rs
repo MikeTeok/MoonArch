@@ -35,12 +35,13 @@ const NAV: [(&str, &[(&str, &str)]); 3] = [
       ("Theme", "applications-graphics-symbolic"),
       ("Icons", "view-grid-symbolic"),
       ("Cursor", "input-mouse-symbolic"),
+      ("Aurora", "steam-symbolic"),
       ("Wallpaper", "preferences-desktop-wallpaper-symbolic"),
     ],
   ),
 ];
 
-const PAGE_TITLES: [(&str, &str); 8] = [
+const PAGE_TITLES: [(&str, &str); 9] = [
   ("Applications", "Choose which applications are pinned to the dock"),
   ("Appearance", "Dock size, spacing and corners"),
   ("Animation", "Interaction, motion and auto-hide timings"),
@@ -48,6 +49,7 @@ const PAGE_TITLES: [(&str, &str); 8] = [
   ("Theme", "Palette presets, background opacity and individual colours"),
   ("Icons", "Choose the icon theme used by Warm Moon and desktop apps"),
   ("Cursor", "Choose the pointer cursor theme and size"),
+  ("Aurora", "Choose the theme used by the Aurora Steam client"),
   ("Wallpaper", "Choose a wallpaper for every monitor, lock and login screen"),
 ];
 
@@ -74,11 +76,11 @@ pub fn panel(cx: &Cx, output: &Output, open: Signal<bool>) -> PanelWindow {
         .gap(2)
         .style(move || Style::new().width(CONTENT_W).height(48.0))
         .child(
-          Text::new(move || PAGE_TITLES[tab.get().min(7)].0.to_owned())
+          Text::new(move || PAGE_TITLES[tab.get().min(8)].0.to_owned())
             .style(move || Style::new().font(medium(19.0)).color(text())),
         )
         .child(
-          Text::new(move || PAGE_TITLES[tab.get().min(7)].1.to_owned())
+          Text::new(move || PAGE_TITLES[tab.get().min(8)].1.to_owned())
             .elide(Elide::End)
             .style(move || Style::new().font(sans(12.0)).color(muted())),
         ),
@@ -87,7 +89,7 @@ pub fn panel(cx: &Cx, output: &Output, open: Signal<bool>) -> PanelWindow {
       Stack::new()
         .style(move || Style::new().width(CONTENT_W).height(SCROLL_H))
         .children_keyed(
-          move || vec![tab.get().min(7)],
+          move || vec![tab.get().min(8)],
           |t: &usize| *t,
           move |cx, t: Memo<usize>| {
             let index = t.get();
@@ -539,6 +541,7 @@ fn build_page(cx: &Cx, index: usize) -> Column {
     4 => theme_page(cx),
     5 => icons_page(cx),
     6 => cursor_page(cx),
+    7 => aurora_page(cx),
     _ => wallpaper_page(cx),
   }
 }
@@ -1531,6 +1534,98 @@ fn cursor_page(cx: &Cx) -> Column {
     .child(
       note("Newly launched apps use the new cursor immediately; already-open apps may need reopening.")
         .max_lines(2),
+    )
+}
+
+// --------------------------------------------------------------- Aurora page
+
+fn aurora_page(cx: &Cx) -> Column {
+  let menu = cx.signal(false);
+  let themes = crate::aurora::installed();
+  let current = crate::aurora::active_theme().unwrap_or_default();
+  let selected = cx.signal(current);
+  let notice = cx.signal(String::new());
+  let label_themes = themes.clone();
+  let trigger = Button::new(
+    Row::new()
+      .align(Align::Center)
+      .gap(8)
+      .child(
+        Text::new(move || {
+          let id = selected.get();
+          if id.is_empty() {
+            String::from("Default")
+          } else {
+            label_themes
+              .iter()
+              .find(|theme| theme.id == id)
+              .map(crate::aurora::Theme::label)
+              .unwrap_or(id)
+          }
+        })
+        .elide(Elide::End)
+        .style(move || Style::new().font(medium(12.5)).color(text())),
+      )
+      .child(icon("pan-down-symbolic", 14, move || Some(muted()))),
+  )
+  .accessible_name("Aurora theme")
+  .style(move || {
+    Style::new()
+      .padding(7, 12)
+      .radius(9.0)
+      .background(surface())
+      .border(1.0, border().with_alpha(0.35))
+      .transition(FADE)
+  })
+  .hover_style(move || Style::new().background(hover()))
+  .on_click(move |_| menu.update(|open| *open = !*open));
+
+  let mut options = option_list().visible(move || menu.get());
+  for theme in themes {
+    let selected_id = theme.id.clone();
+    let action_id = theme.id.clone();
+    let m = menu;
+    options = options.child(option_button(
+      theme.label(),
+      move || selected.get() == selected_id,
+      move |_| {
+        match crate::aurora::set_theme(&action_id) {
+          Ok(()) => {
+            selected.set(action_id.clone());
+            notice.set(String::new());
+          }
+          Err(error) => notice.set(error),
+        }
+        m.set(false);
+      },
+    ));
+  }
+
+  let picker_row = setting_row(
+    "Aurora theme",
+    "Theme used by the Aurora Steam client",
+    trigger,
+  );
+
+  Column::new()
+    .gap(10)
+    .style(move || Style::new().width(ROW_W))
+    .child(section("AURORA", vec![picker_row]))
+    .child(options)
+    .child(
+      note(
+        "Installed themes are read from ~/.config/steaminrust/themes. Selecting one updates Aurora's saved active theme.",
+      )
+      .max_lines(2),
+    )
+    .child(
+      note("Aurora loads its theme on launch; close and reopen Aurora to apply a change.")
+        .max_lines(2),
+    )
+    .child(
+      Text::new(move || notice.get())
+        .style(move || Style::new().font(sans(11.5)).color(danger()))
+        .visible(move || !notice.get().is_empty()),
     )
 }
 
