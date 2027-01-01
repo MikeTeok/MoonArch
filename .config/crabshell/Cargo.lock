@@ -1943,6 +1943,8 @@ name = "warm-moon"
 version = "0.1.0"
 dependencies = [
  "crabshell",
+ "png",
+ "resvg",
 ]
 
 [[package]]

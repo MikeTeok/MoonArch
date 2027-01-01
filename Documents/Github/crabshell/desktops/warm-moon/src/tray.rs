@@ -6,6 +6,8 @@
 use crate::state;
 use crate::theme::*;
 use crabshell::prelude::*;
+use std::fs::File;
+use std::io::BufReader;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -47,6 +49,105 @@ fn item_icon(item: &TrayItem, size: u32) -> Option<IconSource> {
     }
   }
   item.icon(size)
+}
+
+fn rgba_content_ratio(width: u32, height: u32, data: &[u8], alpha_at: usize, stride: usize) -> Option<f32> {
+  if width == 0 || height == 0 || stride == 0 || alpha_at >= stride {
+    return None;
+  }
+  let mut min_x = width;
+  let mut min_y = height;
+  let mut max_x = 0;
+  let mut max_y = 0;
+  let mut found = false;
+  for y in 0..height {
+    for x in 0..width {
+      let index = (y as usize * width as usize + x as usize) * stride + alpha_at;
+      if data.get(index).is_some_and(|alpha| *alpha > 16) {
+        min_x = min_x.min(x);
+        min_y = min_y.min(y);
+        max_x = max_x.max(x);
+        max_y = max_y.max(y);
+        found = true;
+      }
+    }
+  }
+  if !found {
+    return None;
+  }
+  let extent_w = (max_x - min_x + 1) as f32;
+  let extent_h = (max_y - min_y + 1) as f32;
+  Some(extent_w.max(extent_h) / width.max(height) as f32)
+}
+
+fn png_content_ratio(path: &Path) -> Option<f32> {
+  let file = File::open(path).ok()?;
+  let mut decoder = png::Decoder::new(BufReader::new(file));
+  decoder.set_transformations(png::Transformations::normalize_to_color8());
+  let mut reader = decoder.read_info().ok()?;
+  let mut buffer = vec![0; reader.output_buffer_size()?];
+  let info = reader.next_frame(&mut buffer).ok()?;
+  let bytes = &buffer[..info.buffer_size()];
+  match info.color_type {
+    png::ColorType::Rgba => {
+      rgba_content_ratio(info.width, info.height, bytes, 3, 4)
+    }
+    png::ColorType::GrayscaleAlpha => {
+      rgba_content_ratio(info.width, info.height, bytes, 1, 2)
+    }
+    png::ColorType::Rgb | png::ColorType::Grayscale | png::ColorType::Indexed => {
+      Some(1.0)
+    }
+  }
+}
+
+fn svg_content_ratio(path: &Path) -> Option<f32> {
+  let bytes = std::fs::read(path).ok()?;
+  let tree = resvg::usvg::Tree::from_data(&bytes, &resvg::usvg::Options::default()).ok()?;
+  let size = tree.size();
+  let largest = size.width().max(size.height());
+  if !(largest > 0.0) {
+    return None;
+  }
+  const SIDE: u32 = 64;
+  let scale = SIDE as f32 / largest;
+  let mut pixmap = resvg::tiny_skia::Pixmap::new(SIDE, SIDE)?;
+  let transform = resvg::tiny_skia::Transform::from_scale(scale, scale);
+  resvg::render(&tree, transform, &mut pixmap.as_mut());
+  rgba_content_ratio(SIDE, SIDE, pixmap.data(), 3, 4)
+}
+
+fn file_content_ratio(path: &Path) -> Option<f32> {
+  match path
+    .extension()
+    .and_then(|extension| extension.to_str())
+    .map(str::to_ascii_lowercase)
+    .as_deref()
+  {
+    Some("png") => png_content_ratio(path),
+    Some("svg") => svg_content_ratio(path),
+    _ => None,
+  }
+}
+
+fn source_content_ratio(cx: &Cx, source: &IconSource, box_px: u32) -> f32 {
+  let ratio = match source {
+    IconSource::File(path) => file_content_ratio(path),
+    IconSource::Name(name) => cx
+      .icon_path(name, box_px)
+      .and_then(|path| file_content_ratio(&path)),
+    IconSource::Pixels(pixels) => {
+      rgba_content_ratio(
+        pixels.width,
+        pixels.height,
+        &pixels.data,
+        0,
+        4,
+      )
+    }
+    _ => None,
+  };
+  ratio.unwrap_or(1.0).clamp(0.25, 1.0)
 }
 
 fn normalize(value: &str) -> String {
@@ -174,13 +275,27 @@ fn open_tray_menu(cx: &Cx, host: &TrayHost, id: &str) {
   });
 }
 
-fn tray_button(_cx: &Cx, host: &TrayHost, item: Memo<TrayItem>, scale: f32) -> Button {
-  let icon_px = tray_icon_size(scale);
-  let id = item.with_untracked(|item| item.id.clone());
-  let source = move || {
+fn tray_button(cx: &Cx, host: &TrayHost, item: Memo<TrayItem>, scale: f32) -> Button {
+  let box_px = tray_icon_size(scale);
+  let target_visible = (18.0 * scale).round().max(12.0);
+  let cx_metrics = cx.clone();
+  let metrics = cx.memo(move || {
     let current = item.with(|item| item.clone());
-    item_icon(&current, icon_px).unwrap_or_else(|| IconSource::Name("image-missing".into()))
-  };
+    let source = item_icon(&current, box_px)
+      .unwrap_or_else(|| IconSource::Name("image-missing".into()));
+    let ratio = source_content_ratio(&cx_metrics, &source, box_px);
+    let render_px = if ratio > 0.05 {
+      ((target_visible / ratio).round() as u32).clamp(10, box_px.max(10))
+    } else {
+      box_px
+    };
+    (source, render_px)
+  });
+  let id = item.with_untracked(|item| item.id.clone());
+  let source_metrics = metrics;
+  let source = move || source_metrics.with(|metrics| metrics.0.clone());
+  let size_metrics = metrics;
+  let icon_size = move || size_metrics.with(|metrics| metrics.1);
   let click = {
     let host = host.clone();
     let id = id.clone();
@@ -225,7 +340,13 @@ fn tray_button(_cx: &Cx, host: &TrayHost, item: Memo<TrayItem>, scale: f32) -> B
     let id = id.clone();
     move |_: &Cx, steps: i32| host.scroll(&id, steps)
   };
-  Button::new(Icon::new(source).size(icon_px))
+  Button::new(
+    Row::new()
+      .align(Align::Center)
+      .justify(Justify::Center)
+      .style(move || Style::new().width(box_px as f32).height(box_px as f32))
+      .child(Icon::new(source).size(icon_size)),
+  )
     .accessible_name(move || {
       item.with(|item| {
         if item.title.is_empty() {
