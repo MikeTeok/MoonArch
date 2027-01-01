@@ -299,6 +299,8 @@ hl.bind(mainMod .. " + E", hl.dsp.exec_cmd("/home/miketeok/.local/bin/cajonera")
 hl.bind(mainMod .. " + W", hl.dsp.exec_cmd("zen-browser"))
 hl.bind(mainMod .. " + V", hl.dsp.window.float({ action = "toggle" }))
 hl.bind(mainMod .. " + R", hl.dsp.exec_cmd("~/.cargo/bin/crabshell ipc shell launcher apps"))
+-- Tap Super alone to open the launcher; Super + key combos stay unaffected
+hl.bind("Super_L", hl.dsp.exec_cmd("~/.cargo/bin/crabshell ipc shell launcher apps"), { release = true })
 hl.bind(mainMod .. " + P", hl.dsp.window.pseudo())
 hl.bind(mainMod .. " + J", hl.dsp.layout("togglesplit"))    -- dwindle only
 
