@@ -2,7 +2,8 @@
 Name=Aurora
 Comment=Lightweight native Steam client
 Exec=/home/miketeok/.local/share/aurora/aurora %U
-Icon=aurora
+Icon=moonarch-aurora
+StartupWMClass=SteamInRust
 Type=Application
 Categories=Game;Network;
 Terminal=false
