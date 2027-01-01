@@ -5,13 +5,13 @@ use crate::theme::*;
 use crabshell::prelude::*;
 
 const WIDTH: f32 = 400.0;
-const PAD: u32 = 12;
+const PAD: u32 = 16;
 const INNER: f32 = WIDTH - 2.0 * PAD as f32;
-const LIST_W: f32 = INNER - 8.0;
-const LIST_MAX: f32 = 360.0;
-const ROW_ESTIMATE: f32 = 76.0;
-const THUMB_W: u32 = 104;
-const THUMB_H: u32 = 56;
+const LIST_INNER: f32 = INNER - 2.0;
+const ROW_H: f32 = 64.0;
+const LIST_ROWS: usize = 5;
+const THUMB_W: u32 = 80;
+const THUMB_H: u32 = 44;
 
 pub fn panel(cx: &Cx, output: &Output, open: Signal<bool>) -> PanelWindow {
   let clipboard = cx.clipboard();
@@ -19,93 +19,170 @@ pub fn panel(cx: &Cx, output: &Output, open: Signal<bool>) -> PanelWindow {
   let rect = cx.signal(Rect::default());
 
   let list_height = cx.memo(move || {
-    let count = history.with(Vec::len);
-    (count as f32 * ROW_ESTIMATE).clamp(ROW_ESTIMATE, LIST_MAX)
+    let rows = history.with(Vec::len).clamp(1, LIST_ROWS) as f32;
+    rows * ROW_H + 2.0
   });
 
   let header = Row::new()
     .align(Align::Center)
-    .gap(8)
+    .gap(10)
     .style(move || Style::new().width(INNER))
-    .child(icon("clipboard-outline-symbolic", 18, move || Some(accent())))
     .child(
-      Text::new("Clipboard")
-        .style(move || Style::new().font(medium(15.0)).color(text()).grow(1.0).basis(0.0)),
+      Row::new()
+        .align(Align::Center)
+        .justify(Justify::Center)
+        .style(move || {
+          Style::new()
+            .width(34.0)
+            .height(34.0)
+            .radius(10.0)
+            .background(accent().with_alpha(0.12))
+        })
+        .child(icon("clipboard-outline-symbolic", 18, move || Some(accent()))),
+    )
+    .child(
+      Column::new()
+        .gap(1)
+        .style(move || Style::new().grow(1.0).basis(0.0))
+        .child(
+          Text::new("Clipboard")
+            .style(move || Style::new().font(medium(14.5)).color(text())),
+        )
+        .child(
+          Text::new("Recent copies")
+            .style(move || Style::new().font(sans(11.0)).color(muted())),
+        ),
+    )
+    .child(
+      Button::new(icon("window-close-symbolic", 15, move || Some(muted())))
+        .accessible_name("Close clipboard history")
+        .style(move || {
+          Style::new()
+            .width(30.0)
+            .height(30.0)
+            .radius(15.0)
+            .transition(FADE)
+        })
+        .hover_style(move || Style::new().background(hover()))
+        .pressed_style(move || Style::new().scale(0.94))
+        .on_click(move |_| open.set(false)),
     );
 
   let empty_state = Column::new()
     .align(Align::Center)
     .justify(Justify::Center)
-    .gap(6)
-    .style(move || Style::new().width(INNER).height(132.0))
+    .gap(8)
+    .style(move || Style::new().width(INNER).height(176.0))
     .visible(move || history.with(Vec::is_empty))
-    .child(icon("clipboard-text-outline-symbolic", 30, move || Some(muted())))
     .child(
-      Text::new("Nothing copied yet")
+      Row::new()
+        .align(Align::Center)
+        .justify(Justify::Center)
+        .style(move || {
+          Style::new()
+            .width(48.0)
+            .height(48.0)
+            .radius(24.0)
+            .background(overlay().with_alpha(0.4))
+        })
+        .child(icon("clipboard-text-outline-symbolic", 24, move || Some(muted()))),
+    )
+    .child(
+      Text::new("No clipboard history")
         .style(move || Style::new().font(medium(13.0)).color(text())),
     )
     .child(
-      Text::new("Copy text or an image and it will appear here.")
+      Text::new("Copy text or an image and it will show up here.")
         .max_lines(2)
         .style(move || {
           Style::new()
             .font(sans(11.5))
             .color(muted())
+            .line_height(1.35)
             .text_align(TextAlign::Center)
-            .max_width(INNER - 40.0)
+            .max_width(INNER - 56.0)
         }),
     );
 
   let list = ScrollView::new(
     Column::new()
-      .gap(6)
-      .style(move || Style::new().width(LIST_W))
+      .style(move || Style::new().width(LIST_INNER))
       .children_keyed(
         move || history.with(|all| all.clone()),
         |entry: &ClipboardEntry| entry.id,
         move |_cx, entry: Memo<ClipboardEntry>| {
           let item = entry.with(|entry| entry.clone());
           let id = item.id;
+          let is_last =
+            move || history.with(|all| all.last().is_some_and(|last| last.id == id));
           let preview = match item.content {
             ClipboardContent::Text(value) => {
-              let trimmed = value.trim();
-              let shown = if trimmed.is_empty() {
-                value.clone()
+              let collapsed = value.split_whitespace().collect::<Vec<_>>().join(" ");
+              let shown = if collapsed.is_empty() {
+                String::from("(blank text)")
               } else {
-                trimmed.to_owned()
+                collapsed
               };
               Column::new()
                 .align(Align::Start)
                 .style(move || Style::new().grow(1.0).basis(0.0).shrink(1.0))
                 .child(
                   Text::new(shown)
-                    .max_lines(3)
+                    .max_lines(2)
                     .elide(Elide::End)
                     .style(move || {
                       Style::new()
-                        .font(sans(12.5))
+                        .font(sans(13.0))
                         .color(text())
                         .line_height(1.35)
                     }),
                 )
             }
-            ClipboardContent::Image(path) => Column::new()
-              .align(Align::Start)
-              .style(move || Style::new().grow(1.0).basis(0.0).shrink(1.0))
-              .child(
-                Image::new(path)
-                  .width(THUMB_W)
-                  .height(THUMB_H)
-                  .fit(Fit::Cover)
-                  .decode_size((THUMB_W, THUMB_H))
-                  .style(move || Style::new().radius(8.0).clip(true)),
-              ),
+            ClipboardContent::Image(path) => {
+              let kind = match path
+                .extension()
+                .and_then(|extension| extension.to_str())
+                .map(str::to_ascii_lowercase)
+                .as_deref()
+              {
+                Some("jpg" | "jpeg") => "JPEG image",
+                _ => "PNG image",
+              };
+              Column::new()
+                .style(move || Style::new().grow(1.0).basis(0.0).shrink(1.0))
+                .child(
+                  Row::new()
+                    .align(Align::Center)
+                    .gap(10)
+                    .child(
+                      Image::new(path)
+                        .width(THUMB_W)
+                        .height(THUMB_H)
+                        .fit(Fit::Cover)
+                        .decode_size((THUMB_W, THUMB_H))
+                        .style(move || Style::new().radius(8.0).clip(true)),
+                    )
+                    .child(
+                      Column::new()
+                        .gap(1)
+                        .style(move || Style::new().grow(1.0).basis(0.0))
+                        .child(
+                          Text::new("Image")
+                            .style(move || Style::new().font(medium(13.0)).color(text())),
+                        )
+                        .child(
+                          Text::new(kind)
+                            .style(move || Style::new().font(sans(11.0)).color(muted())),
+                        ),
+                    ),
+                )
+            }
             _ => Column::new()
               .align(Align::Start)
               .style(move || Style::new().grow(1.0).basis(0.0).shrink(1.0))
               .child(
                 Text::new("Clipboard item")
-                  .style(move || Style::new().font(sans(12.5)).color(muted())),
+                  .style(move || Style::new().font(sans(13.0)).color(muted())),
               ),
           };
 
@@ -113,13 +190,15 @@ pub fn panel(cx: &Cx, output: &Output, open: Signal<bool>) -> PanelWindow {
             .accessible_name("Copy to clipboard")
             .style(move || {
               Style::new()
-                .padding(8, 8)
-                .radius(8.0)
+                .width(32.0)
+                .height(32.0)
+                .radius(9.0)
                 .background(accent().with_alpha(0.10))
                 .transition(FADE)
             })
             .hover_style(move || Style::new().background(accent().with_alpha(0.22)))
             .pressed_style(move || Style::new().scale(0.94))
+            .focus_style(move || Style::new().border(1.0, accent().with_alpha(0.55)))
             .on_click(move |_cx| {
               clipboard.copy(id);
               open.set(false);
@@ -130,22 +209,34 @@ pub fn panel(cx: &Cx, output: &Output, open: Signal<bool>) -> PanelWindow {
             .gap(10)
             .style(move || {
               Style::new()
-                .width(LIST_W)
-                .padding(8, 9)
-                .radius(10.0)
-                .background(overlay().with_alpha(0.32))
+                .width(LIST_INNER)
+                .height(ROW_H)
+                .padding(0, 12)
+                .border_sides([
+                  BorderSide::new(0.0, CLEAR),
+                  BorderSide::new(0.0, CLEAR),
+                  BorderSide::new(1.0, if is_last() { CLEAR } else { border().with_alpha(0.28) }),
+                  BorderSide::new(0.0, CLEAR),
+                ])
             })
             .child(preview)
             .child(copy)
         },
       ),
   )
-  .style(move || Style::new().width(INNER).height(list_height.get()))
+  .style(move || {
+    Style::new()
+      .width(INNER)
+      .height(list_height.get())
+      .background(overlay().with_alpha(0.24))
+      .border(1.0, border().with_alpha(0.28))
+      .radius(14.0)
+  })
   .scroll_bar(move || {
     Some(
       Style::new()
-        .width(5.0)
-        .radius(3.0)
+        .width(4.0)
+        .radius(2.0)
         .background(accent().with_alpha(0.38)),
     )
   })
@@ -154,7 +245,7 @@ pub fn panel(cx: &Cx, output: &Output, open: Signal<bool>) -> PanelWindow {
   let card = Column::new()
     .geometry(rect)
     .style(move || panel_style().shadow(SHADOW).width(WIDTH).padding(PAD, PAD))
-    .gap(10)
+    .gap(12)
     .child(header)
     .child(
       Column::new()
