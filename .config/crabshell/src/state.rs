@@ -32,6 +32,7 @@ pub enum Panel {
   Music,
   Settings,
   Session,
+  Clipboard,
 }
 
 /// The page the control center opens on, matching Warm Moon's bar glyphs.
@@ -53,18 +54,19 @@ impl ControlTab {
 }
 
 /// Each panel's IPC name, in `Panel` order: `crabshell ipc launcher toggle`.
-pub const PANELS: [&str; 6] = [
+pub const PANELS: [&str; 7] = [
   "launcher",
   "control",
   "calendar",
   "music",
   "settings",
   "session",
+  "clipboard",
 ];
 
 #[derive(Clone, Copy)]
 pub struct Shell {
-  pub panels: [Signal<bool>; 6],
+  pub panels: [Signal<bool>; 7],
   /// The chosen wallpaper path, saved across restarts.
   pub wall: Signal<String>,
   /// Launcher search text, shared by every output.
@@ -195,6 +197,7 @@ pub fn ipc(cx: &Cx) {
       "settings" => Panel::Settings,
       "music" | "media" => Panel::Music,
       "session" | "notifs" => Panel::Session,
+      "clipboard" | "clip" => Panel::Clipboard,
       other => return Err(format!("no panel {other:?}")),
     };
     let open = !sh.panel(which).get_untracked();

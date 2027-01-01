@@ -778,8 +778,8 @@ fn clock(cx: &Cx, scale: f32, rect: Signal<Rect>) -> Button {
   .on_click(move |cx| state::toggle(cx, Panel::Calendar))
 }
 
-/// Wi-Fi/network, volume, Bluetooth, battery and power, using Warm Moon's
-/// Nerd Font glyphs, palette colours and order.
+/// Wi-Fi/network, volume, Bluetooth, battery, clipboard and power, using
+/// Warm Moon's Nerd Font glyphs, palette colours and order.
 fn status(cx: &Cx, scale: f32) -> Row {
   let net = cx.network();
   let wifi_enabled = net.wifi_enabled();
@@ -831,6 +831,7 @@ fn status(cx: &Cx, scale: f32) -> Row {
   let hover_net = cx.signal(false);
   let hover_volume = cx.signal(false);
   let hover_bt = cx.signal(false);
+  let hover_clipboard = cx.signal(false);
   let hover_power = cx.signal(false);
   let control_hover = cx.memo(move || {
     hover_net.get() || hover_volume.get() || hover_bt.get()
@@ -938,6 +939,19 @@ fn status(cx: &Cx, scale: f32) -> Row {
   .on_right_click(|cx| menus::bar_menu(cx))
   .on_click(move |cx| state::toggle(cx, Panel::Control));
 
+  let clipboard_button = Button::new(
+    Icon::new("clipboard-outline-symbolic")
+      .size(sz)
+      .tint(move || Some(if hover_clipboard.get() { accent() } else { text() })),
+  )
+  .accessible_name("Clipboard history")
+  .hovered(hover_clipboard)
+  .style(button_style)
+  .hover_style(move || Style::new().background(hover()))
+  .pressed_style(move || Style::new().scale(0.95))
+  .on_right_click(|cx| menus::bar_menu(cx))
+  .on_click(move |cx| state::toggle(cx, Panel::Clipboard));
+
   let power = Button::new(
     Text::new(GLYPH_POWER).style(move || {
       Style::new()
@@ -969,5 +983,6 @@ fn status(cx: &Cx, scale: f32) -> Row {
     .gap(up(2.0, scale))
     .child(controls)
     .child(battery_button)
+    .child(clipboard_button)
     .child(power)
 }

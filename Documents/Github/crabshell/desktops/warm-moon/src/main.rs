@@ -5,6 +5,7 @@
 mod bar;
 mod calendar;
 mod cc;
+mod clipboard;
 mod config;
 mod dock;
 mod gtk;
@@ -127,6 +128,9 @@ fn main() {
     state::ipc(cx);
     lock::setup(cx);
     osd::setup(cx);
+    // Start recording clipboard history at shell startup so the history panel
+    // also has entries copied before it is opened.
+    cx.clipboard().history();
 
     cx.per_output(move |cx, output| {
       vec![
