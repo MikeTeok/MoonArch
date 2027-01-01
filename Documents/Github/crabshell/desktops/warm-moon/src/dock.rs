@@ -619,7 +619,11 @@ fn build_card(
   let dot_h = (icon_f * 0.09).round().max(3.0);
   let dot_w = (icon_f * 0.22).round().max(8.0);
   let dot_gap = (icon_f * 0.04).round().max(1.0);
-  let btn_v = ((m.btn_pad as f32) * 0.5).floor().max(1.0) as u32;
+  // The icon is centered in the card on its own; the running indicator sits
+  // below it in the card's bottom padding instead of reserving flow space.
+  let inner_h = m.height - 2.0 * m.card_pad_v as f32;
+  let icon_top = (inner_h - icon_f) * 0.5;
+  let dot_top = icon_top + icon_f + dot_gap;
   // Icon padding scales down with the Gap setting (default 8) so Gap = 0
   // really puts icons edge to edge; at the default it is unchanged.
   let gap_scale = (m.gap as f32 / 8.0).clamp(0.0, 1.0);
@@ -757,13 +761,13 @@ fn build_card(
             ))
         });
         let button = Button::new(
-          Column::new()
-            .align(Align::Center)
-            .gap(dot_gap.round() as u32)
+          Stack::new()
+            .style(move || Style::new().width(icon_f).height(inner_h))
             .child(
               Icon::new(move || app_icon(&entry_cx, &icon_id, icon_size))
                 .fallback("application-x-executable-symbolic")
-                .size(icon_size),
+                .size(icon_size)
+                .style(move || Style::new().left(0.0).top(icon_top)),
             )
             .child(Row::new().style(move || {
               let windows = toplevels.list().get();
@@ -773,8 +777,11 @@ fn build_card(
               let focused = windows
                 .iter()
                 .any(|t| t.activated && dot_ident.matches(&t.app_id));
+              let width = if focused { dot_w } else { dot_h };
               Style::new()
-                .width(if focused { dot_w } else { dot_h })
+                .left((icon_f - width) * 0.5)
+                .top(dot_top)
+                .width(width)
                 .height(dot_h)
                 .radius(dot_h / 2.0)
                 .background(WHITE)
@@ -796,7 +803,7 @@ fn build_card(
           );
           let lift_scale = (amount / 38.0).clamp(0.0, 1.5);
           Style::new()
-            .padding(btn_v, btn_h)
+            .padding(0, btn_h)
             .radius(btn_radius)
             .scale(scale_now)
             .translate(
@@ -982,8 +989,8 @@ fn build_card(
   let overlay_cx = cx.clone();
   let overlay = Column::new()
     .align(Align::Center)
-    .gap(dot_gap.round() as u32)
-    .padding(btn_v, btn_h)
+    .justify(Justify::Center)
+    .padding(0, btn_h)
     .visible(move || drag_id.get().is_some())
     .style(move || {
       let g = icons_geom.get();
@@ -1002,6 +1009,7 @@ fn build_card(
       Style::new()
         .left(x - g.x - item_w * 0.5)
         .top(0.0)
+        .height(inner_h)
         .scale(if gesture { 1.05 } else { scale_now })
         .translate(
           if gesture { 0.0 } else { shift },
@@ -1024,13 +1032,7 @@ fn build_card(
       })
       .fallback("application-x-executable-symbolic")
       .size(icon_size),
-    )
-    .child(Row::new().style(move || {
-      Style::new()
-        .width(dot_w)
-        .height(dot_h)
-        .opacity(0.0)
-    }));
+    );
   let icons_stack = Stack::new()
     .geometry(icons_geom)
     .child(icons)
