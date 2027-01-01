@@ -1068,6 +1068,16 @@ fn bar_page(cx: &Cx) -> Column {
       config::set_bar(b);
     },
   ));
+  details_rows.push(switch_row(
+    "Concave edge corners",
+    "Attach bars to the top edge with concave flares using the same corner radius",
+    move || get_bar().concave,
+    move |v| {
+      let mut b = get_bar();
+      b.concave = v;
+      config::set_bar(b);
+    },
+  ));
   details_rows.push(slider_row(
     cx,
     "Height",

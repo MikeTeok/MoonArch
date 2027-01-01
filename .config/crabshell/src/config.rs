@@ -337,6 +337,9 @@ pub fn metrics_for(d: DockPrefs) -> DockMetrics {
 #[serde(default, crate = "crabshell::serde")]
 pub struct BarPrefs {
   pub split: bool,
+  /// Edge-attached separated bars: flat top corners with concave flares
+  /// where each bar joins the top screen edge.
+  pub concave: bool,
   pub height: f32,
   pub radius: f32,
   pub shadow: bool,
@@ -356,6 +359,7 @@ impl BarPrefs {
   pub fn clamped(self) -> Self {
     Self {
       split: self.split,
+      concave: self.concave,
       height: self.height.clamp(22.0, 80.0).round(),
       radius: self.radius.clamp(0.0, 60.0).round(),
       shadow: self.shadow,
@@ -370,13 +374,15 @@ impl BarPrefs {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum BarPreset {
   Separated,
+  SeparatedBars,
   SingleFloating,
   Single,
 }
 
 impl BarPreset {
-  pub const ALL: [BarPreset; 3] = [
+  pub const ALL: [BarPreset; 4] = [
     BarPreset::Separated,
+    BarPreset::SeparatedBars,
     BarPreset::SingleFloating,
     BarPreset::Single,
   ];
@@ -384,6 +390,7 @@ impl BarPreset {
   pub fn label(self) -> &'static str {
     match self {
       BarPreset::Separated => "Separated floating bar",
+      BarPreset::SeparatedBars => "Separated bars",
       BarPreset::SingleFloating => "Single floating bar",
       BarPreset::Single => "Single bar",
     }
@@ -392,6 +399,7 @@ impl BarPreset {
   pub fn layout(self) -> BarPrefs {
     let separated = BarPrefs {
       split: true,
+      concave: false,
       height: 33.0,
       radius: 12.0,
       shadow: true,
@@ -402,6 +410,13 @@ impl BarPreset {
     };
     match self {
       BarPreset::Separated => separated,
+      BarPreset::SeparatedBars => BarPrefs {
+        split: true,
+        concave: true,
+        vertical_gap: 0.0,
+        horizontal_gap: 0.0,
+        ..separated
+      },
       BarPreset::SingleFloating => BarPrefs {
         split: false,
         ..separated

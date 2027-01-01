@@ -53,6 +53,204 @@ fn arriving_shadow(factor: f64) -> Option<Shadow> {
   shadow_with((0x59 as f64 * factor.clamp(0.0, 1.0)).round() as u8)
 }
 
+fn attached_pill_radius(rect: Rect, radius: f32) -> f32 {
+  radius.min(rect.width.min(rect.height) * 0.5).max(0.0)
+}
+
+/// A separated bar attached to the top edge: flat top corners flare outward
+/// with concave arcs of `radius` where the bar joins the screen edge, while
+/// the bottom corners stay rounded with the same radius.
+fn attached_pill_path(rect: Rect, radius: f32) -> Path {
+  let x = rect.x;
+  let y = rect.y;
+  let w = rect.width;
+  let h = rect.height;
+  let r = attached_pill_radius(rect, radius);
+  if r <= 0.0 {
+    return Path::rect(rect);
+  }
+  let pt = |x: f32, y: f32| Point::new(x, y);
+  Path::new()
+    .move_to(pt(x - r, y))
+    .line_to(pt(x + w + r, y))
+    .arc(pt(x + w + r, y + r), r, -90.0, -90.0)
+    .line_to(pt(x + w, y + h - r))
+    .arc(pt(x + w - r, y + h - r), r, 0.0, 90.0)
+    .line_to(pt(x + r, y + h))
+    .arc(pt(x + r, y + h - r), r, 90.0, 90.0)
+    .line_to(pt(x, y + r))
+    .arc(pt(x - r, y + r), r, 0.0, -90.0)
+    .close()
+}
+
+fn push_outline_arc(
+  points: &mut Vec<Point>,
+  center: Point,
+  radius: f32,
+  start: f32,
+  sweep: f32,
+) {
+  const STEPS: u32 = 12;
+  for step in 0..=STEPS {
+    let angle = (start + sweep * step as f32 / STEPS as f32).to_radians();
+    let point = Point::new(
+      center.x + radius * angle.cos(),
+      center.y + radius * angle.sin(),
+    );
+    if points.last().is_none_or(|last| {
+      (last.x - point.x).abs() > 1e-4 || (last.y - point.y).abs() > 1e-4
+    }) {
+      points.push(point);
+    }
+  }
+}
+
+fn attached_pill_outline(rect: Rect, r: f32) -> Vec<Point> {
+  let x = rect.x;
+  let y = rect.y;
+  let w = rect.width;
+  let h = rect.height;
+  if r <= 0.0 {
+    return vec![
+      Point::new(x, y),
+      Point::new(x + w, y),
+      Point::new(x + w, y + h),
+      Point::new(x, y + h),
+    ];
+  }
+  let mut points = vec![Point::new(x - r, y), Point::new(x + w + r, y)];
+  push_outline_arc(&mut points, Point::new(x + w + r, y + r), r, -90.0, -90.0);
+  points.push(Point::new(x + w, y + h - r));
+  push_outline_arc(
+    &mut points,
+    Point::new(x + w - r, y + h - r),
+    r,
+    0.0,
+    90.0,
+  );
+  push_outline_arc(
+    &mut points,
+    Point::new(x + r, y + h - r),
+    r,
+    90.0,
+    90.0,
+  );
+  push_outline_arc(&mut points, Point::new(x - r, y + r), r, 0.0, -90.0);
+  if points.len() > 1 {
+    let first = points[0];
+    let last = *points.last().unwrap_or(&first);
+    if (first.x - last.x).abs() < 0.01 && (first.y - last.y).abs() < 0.01 {
+      points.pop();
+    }
+  }
+  points
+}
+
+fn offset_outline_path(points: &[Point], distance: f32) -> Path {
+  if points.len() < 3 {
+    return Path::new();
+  }
+  let unit = |a: Point, b: Point| {
+    let dx = b.x - a.x;
+    let dy = b.y - a.y;
+    let len = (dx * dx + dy * dy).sqrt();
+    if len < 1e-6 {
+      (0.0, 0.0)
+    } else {
+      (dx / len, dy / len)
+    }
+  };
+  let count = points.len();
+  let mut path = Path::new();
+  for (index, &point) in points.iter().enumerate() {
+    let previous = points[(index + count - 1) % count];
+    let next = points[(index + 1) % count];
+    let incoming = unit(previous, point);
+    let outgoing = unit(point, next);
+    let normal_in = (incoming.1, -incoming.0);
+    let normal_out = (outgoing.1, -outgoing.0);
+    let denominator = 1.0 + normal_in.0 * normal_out.0 + normal_in.1 * normal_out.1;
+    let (offset_x, offset_y) = if denominator > 1e-4 {
+      (
+        (normal_in.0 + normal_out.0) / denominator,
+        (normal_in.1 + normal_out.1) / denominator,
+      )
+    } else if incoming == (0.0, 0.0) {
+      normal_out
+    } else {
+      normal_in
+    };
+    let placed = Point::new(
+      point.x + offset_x * distance,
+      point.y + offset_y * distance,
+    );
+    path = if index == 0 {
+      path.move_to(placed)
+    } else {
+      path.line_to(placed)
+    };
+  }
+  path.close()
+}
+
+fn paint_attached_pill(pen: &mut Pen, rect: Rect, radius: f64, shadow: bool) {
+  if rect.width <= 0.0 || rect.height <= 1.0 {
+    return;
+  }
+  let r = attached_pill_radius(rect, radius as f32);
+  let body = attached_pill_path(rect, r);
+  if shadow {
+    let outline = attached_pill_outline(rect, r);
+    for (reach, alpha) in [(9.0, 6_u8), (5.5, 9), (3.0, 12), (1.25, 16)] {
+      let outer = offset_outline_path(&outline, reach);
+      let ring = outer.append(&body).fill_rule(FillRule::EvenOdd);
+      pen.fill(&ring, Color::rgba(0x2b, 0x1a, 0x16, alpha));
+    }
+  }
+  pen.fill(&body, shell_bg());
+  let border = bar_border();
+  if border.a > 0 {
+    pen.stroke(&body, &Stroke::new(1.0, border));
+  }
+}
+
+fn attached_pill_region(rect: Rect, radius: f64) -> Option<Region> {
+  let w = rect.width as f64;
+  let h = rect.height as f64;
+  if w <= 0.0 || h <= 0.0 {
+    return None;
+  }
+  let r = radius.clamp(0.0, w.min(h) * 0.5);
+  let x = rect.x as f64;
+  let y = rect.y.round() as i32;
+  let rows = h.ceil() as i32;
+  let mut out: Option<Region> = None;
+  for row in 0..rows {
+    let py = row as f64 + 0.5;
+    let (left, right) = if r > 0.0 && py < r {
+      let inset = r - (r * r - (r - py) * (r - py)).max(0.0).sqrt();
+      (x - inset, x + w + inset)
+    } else if r > 0.0 && py > h - r {
+      let dist = h - py;
+      let inset = r - (r * r - (r - dist) * (r - dist)).max(0.0).sqrt();
+      (x + inset, x + w - inset)
+    } else {
+      (x, x + w)
+    };
+    let x0 = left.floor() as i32;
+    let x1 = right.ceil() as i32;
+    if x1 <= x0 {
+      continue;
+    }
+    let strip = Region::rect(x0, y + row, (x1 - x0) as u32, 1);
+    out = Some(match out {
+      Some(previous) => previous.union(strip),
+      None => strip,
+    });
+  }
+  out
+}
+
 /// Which embedded drawer owns the bar silhouette and canvas for this frame.
 fn pick_music_drawer(cal: calendar::DrawerFrame, music: calendar::DrawerFrame) -> bool {
   music.active && (music.opens || !cal.active || music.progress >= cal.progress)
@@ -176,21 +374,46 @@ pub fn bar(cx: &Cx, output: &Output) -> PanelWindow {
     } else {
       None
     };
-    let rects = if b.split {
+    let mut out = if b.split && b.concave {
+      let cf = frame.get();
+      let mf = music_frame.get();
+      let ve = volume_eff.get();
       let mut rects = vec![left_rect.get()];
-      if music_shown.get() && !(pick_music && panel.is_some()) {
+      if music_shown.get() && !mf.active {
         rects.push(music_rect.get());
+      }
+      if !(cf.active || ve.active) {
+        rects.push(center_rect.get());
       }
       rects.push(clipboard_rect.get());
       rects.push(right_rect.get());
-      if !(!pick_music && f.active && panel.is_some()) {
-        rects.push(center_rect.get());
+      let mut out: Option<Region> = None;
+      for rect in rects {
+        if let Some(region) = attached_pill_region(rect, radius as f64) {
+          out = Some(match out {
+            Some(previous) => previous.union(region),
+            None => region,
+          });
+        }
       }
-      rects
+      out
     } else {
-      vec![single_rect.get()]
+      let rects = if b.split {
+        let mut rects = vec![left_rect.get()];
+        if music_shown.get() && !(pick_music && panel.is_some()) {
+          rects.push(music_rect.get());
+        }
+        rects.push(clipboard_rect.get());
+        rects.push(right_rect.get());
+        if !(!pick_music && f.active && panel.is_some()) {
+          rects.push(center_rect.get());
+        }
+        rects
+      } else {
+        vec![single_rect.get()]
+      };
+      panels::union_region(&rects, radius)
     };
-    let mut out = panels::union_region(&rects, radius);
     if let Some(extra) = panel {
       out = Some(match out {
         Some(prev) => prev.union(extra),
@@ -240,12 +463,37 @@ pub fn bar(cx: &Cx, output: &Output) -> PanelWindow {
     })
     .child(card_shadow_box);
 
-  // The calendar body painted under the bar content. In single-bar layout
-  // this also paints the bar background around it as one silhouette, so
-  // translucent layers never stack.
+  // The bar body painted under the bar content. In single-bar layout this
+  // also paints the bar background around it as one silhouette, so
+  // translucent layers never stack. Attached separated bars paint one
+  // concave-flared silhouette per pill in the same canvas.
   let surface = Canvas::new(move |pen| {
+    let b = config::bar();
     let f = drawer.get();
-    calendar::paint(pen, &f);
+    if b.split && b.concave {
+      let shadow = b.shadow;
+      let radius = b.radius as f64;
+      let cf = frame.get();
+      let mf = music_frame.get();
+      let ve = volume_eff.get();
+      let mut rects = vec![left_rect.get()];
+      if music_shown.get() && !mf.active {
+        rects.push(music_rect.get());
+      }
+      if !(cf.active || ve.active) {
+        rects.push(center_rect.get());
+      }
+      rects.push(clipboard_rect.get());
+      rects.push(right_rect.get());
+      for rect in rects {
+        paint_attached_pill(pen, rect, radius, shadow);
+      }
+      if f.active {
+        calendar::paint(pen, &f);
+      }
+    } else {
+      calendar::paint(pen, &f);
+    }
   })
   .style(Style::new());
 
@@ -273,15 +521,31 @@ pub fn bar(cx: &Cx, output: &Output) -> PanelWindow {
         let inner = if b.split {
           let pill = move |pad_h: u32| {
             let b = config::bar();
-            let mut st = bar_style()
+            let edge = b.split && b.concave;
+            let mut st = if edge {
+              Style::new()
+                .background(CLEAR)
+                .radius(b.radius)
+                .border(1.0, CLEAR)
+                .color(text())
+                .font(sans(14.0))
+            } else {
+              bar_style()
+            };
+            st = st
               .height(b.height.round().max(1.0))
               .padding(0, pad_h);
-            if b.shadow {
+            if b.shadow && !edge {
               st = st.shadow(SHADOW);
             }
             st
           };
           let p = up(10.0, scale);
+          let pill_gap = if b.concave {
+            up(10.0, scale).max((b.radius * 2.0 + 4.0).round() as u32)
+          } else {
+            up(10.0, scale)
+          };
           Row::new()
             .align(Align::Center)
             .style(move || {
@@ -294,7 +558,7 @@ pub fn bar(cx: &Cx, output: &Output) -> PanelWindow {
               Row::new()
                 .style(move || Style::new().grow(1.0).basis(0.0))
                 .align(Align::Center)
-                .gap(up(10.0, scale))
+                .gap(pill_gap)
                 .child(
                   Row::new()
                     .geometry(left_rect)
@@ -309,6 +573,7 @@ pub fn bar(cx: &Cx, output: &Output) -> PanelWindow {
                     .style(move || {
                       let b = config::bar();
                       let f = music_frame.get();
+                      let edge = b.split && b.concave;
                       let mut st = if f.active {
                         Style::new()
                           .background(CLEAR)
@@ -317,13 +582,29 @@ pub fn bar(cx: &Cx, output: &Output) -> PanelWindow {
                           .color(text())
                           .font(sans(14.0))
                       } else if music_hover.get() {
-                        let base = shell_bg();
-                        let mixed = base.mix(accent(), 0.18);
-                        let bg = Color::rgba(mixed.r, mixed.g, mixed.b, base.a);
+                        if edge {
+                          Style::new()
+                            .background(accent().with_alpha(0.18))
+                            .radius(b.radius)
+                            .border(1.0, CLEAR)
+                            .color(text())
+                            .font(sans(14.0))
+                        } else {
+                          let base = shell_bg();
+                          let mixed = base.mix(accent(), 0.18);
+                          let bg = Color::rgba(mixed.r, mixed.g, mixed.b, base.a);
+                          Style::new()
+                            .background(bg)
+                            .radius(b.radius)
+                            .border(1.0, bar_border())
+                            .color(text())
+                            .font(sans(14.0))
+                        }
+                      } else if edge {
                         Style::new()
-                          .background(bg)
+                          .background(CLEAR)
                           .radius(b.radius)
-                          .border(1.0, bar_border())
+                          .border(1.0, CLEAR)
                           .color(text())
                           .font(sans(14.0))
                       } else {
@@ -335,7 +616,7 @@ pub fn bar(cx: &Cx, output: &Output) -> PanelWindow {
                         let pill_center = f.geom.closed_x + f.geom.closed_w / 2.0;
                         st = st.translate((center - pill_center) as f32, 0.0);
                       }
-                      if b.shadow {
+                      if b.shadow && !edge {
                         if f.active {
                           if let Some(shadow) = fading_shadow(f.shadow_factor as f32) {
                             st = st.shadow(shadow);
@@ -357,10 +638,11 @@ pub fn bar(cx: &Cx, output: &Output) -> PanelWindow {
                 .style(move || {
                   let b = config::bar();
                   let f = center_frame.get();
+                  let edge = b.split && b.concave;
                   // While the calendar or volume drawer is revealing, the
                   // canvas owns this pill's fill and border, and the shadow
                   // hands over to the drawer card's shadow widget.
-                  let mut st = if f.active {
+                  let mut st = if f.active || edge {
                     Style::new()
                       .background(CLEAR)
                       .radius(b.radius)
@@ -371,7 +653,7 @@ pub fn bar(cx: &Cx, output: &Output) -> PanelWindow {
                     bar_style()
                   };
                   st = st.height(b.height.round().max(1.0)).padding(0, p);
-                  if b.shadow {
+                  if b.shadow && !edge {
                     if f.active {
                       if let Some(shadow) = fading_shadow(f.shadow_factor as f32) {
                         st = st.shadow(shadow);
@@ -389,7 +671,7 @@ pub fn bar(cx: &Cx, output: &Output) -> PanelWindow {
                 .style(move || Style::new().grow(1.0).basis(0.0))
                 .justify(Justify::End)
                 .align(Align::Center)
-                .gap(up(10.0, scale))
+                .gap(pill_gap)
                 .child(
                   Row::new()
                     .geometry(clipboard_rect)
