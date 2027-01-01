@@ -23,6 +23,7 @@ mod session;
 mod settings;
 mod state;
 mod theme;
+mod tray;
 
 use crabshell::prelude::*;
 use std::path::PathBuf;
