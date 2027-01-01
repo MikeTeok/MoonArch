@@ -1,0 +1,38 @@
+[meta]
+id = "warm-moon"
+name = "Warm Moon"
+version = "1.0.0"
+author = "MikeTeok"
+description = "Rosé Pine Moon palette matching the Warm Moon Hyprland desktop, with translucent surfaces at 60% shell opacity."
+
+[theme]
+base = "NEVKO"
+dark = true
+
+# Warm Moon palette: base #232136, panel #2a273f, border #56526e, text #e0def4.
+# Shell surfaces stay translucent at 60% (alpha 0x99), with cards slightly more opaque.
+bg = "#23213699"
+chrome = "#23213699"
+surface = "#2a273fcc"
+surface_hover = "#3a3650dd"
+raised = "#2a273fdd"
+border = "#56526ecc"
+
+text = "#e0def4"
+text_dim = "#908caa"
+text_faint = "#6e6a86"
+
+accent = "#f6c177"
+accent_2 = "#c4a7e7"
+on_accent = "#232136"
+
+play = "#f6c177"
+online = "#9ccfd8"
+in_game = "#ea9a97"
+away = "#f6c177"
+danger = "#eb6f92"
+discount = "#3e8fb0"
+
+radius = 12
+weight_preset = "balanced"
+font_scale = 1.0

@@ -73,6 +73,14 @@ paru -S --needed zen-browser-bin oh-my-posh-bin
   `~/.local/share/icons/BreezeX-RosePineDawn-Linux/` (it must contain a `cursors/`
   folder); Warm Moon Settings → Cursor can then select it. Other installed cursor
   themes appear in the same list.
+- **Aurora Steam client** (theme/desktop files backed up, app binary not backed up):
+  download `Aurora-Linux-x86_64.tar.gz` from
+  <https://github.com/mollie2999/Aurora/releases/latest>, extract it to
+  `~/.local/share/aurora/`, and optionally symlink
+  `~/.local/bin/aurora -> ~/.local/share/aurora/aurora`. The backed-up desktop
+  entry/icon are restored by `restore.sh`; the executable path matches this layout.
+  The Warm Moon theme is restored under `.config/steaminrust/themes/warm-moon/`.
+  Select **Warm Moon** in Aurora **Settings → Appearance** if it isn't active.
 - **Fonts:** `Rubik-VF.ttf` is backed up in `.local/share/fonts/`. The Rio config also
   uses **Iosevka Comfy Wide Fixed** and **Iosevka Nerd Font** (not backed up because
   they are large TTFs). Install them into `~/.local/share/fonts/` (upstream Iosevka /
