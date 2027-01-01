@@ -268,6 +268,11 @@ pub fn bar(cx: &Cx, output: &Output) -> PanelWindow {
         let (music, music_hover) = music_pill(cx, scale);
         let clock = clock(cx, scale, clock_rect, center_frame);
         let status = status(cx, scale);
+        let tray_items = cx.tray().items();
+        let tray = Tray::new()
+          .icon_size(isz(18.0, scale))
+          .menu_style(move || panel_style().radius(10.0).padding(4, 0))
+          .visible(move || !tray_items.get().is_empty());
 
         let inner = if b.split {
           let pill = move |pad_h: u32| {
@@ -393,8 +398,10 @@ pub fn bar(cx: &Cx, output: &Output) -> PanelWindow {
                   Row::new()
                     .geometry(clipboard_rect)
                     .align(Align::Center)
+                    .gap(up(2.0, scale))
                     .style(move || pill(p))
-                    .child(clipboard_button(cx, scale)),
+                    .child(clipboard_button(cx, scale))
+                    .child(tray),
                 )
                 .child(
                   Row::new()
@@ -470,6 +477,7 @@ pub fn bar(cx: &Cx, output: &Output) -> PanelWindow {
                     .align(Align::Center)
                     .child(clipboard_button(cx, scale)),
                 )
+                .child(tray)
                 .child(
                   Row::new()
                     .geometry(right_rect)
