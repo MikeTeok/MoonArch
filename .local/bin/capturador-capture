@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
-# Ask Capturador for a region capture. If it is not running, start it in the
-# background with --capture so no panel is shown; if it is running, Rune's
-# single-instance forwarding delivers --capture to the primary process.
+# Ask Capturador for a capture. With no argument it captures a region; with
+# "window" it captures the active window. If Capturador is not running, start
+# it hidden with the matching flag; if it is running, Rune's single-instance
+# forwarding delivers the flag to the primary process.
 set -euo pipefail
 binary="${CAPTURADOR_BIN:-$HOME/.local/bin/capturador}"
-exec "$binary" --background --capture
+case "${1:-}" in
+  window) exec "$binary" --background --capture-window ;;
+  *) exec "$binary" --background --capture ;;
+esac

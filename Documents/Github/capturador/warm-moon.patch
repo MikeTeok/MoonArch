@@ -3994,10 +3994,26 @@ index d98466f..0ea773a 100644
          // La región redondeada va en píxeles físicos y no sigue a la ventana:
          // se reaplica tras cada ajuste de tamaño o de DPI. Es idempotente.
 diff --git a/src/ui/run.rs b/src/ui/run.rs
-index 240fdc9..f176e1a 100644
+index 240fdc9..73d33bf 100644
 --- a/src/ui/run.rs
 +++ b/src/ui/run.rs
-@@ -28,14 +28,18 @@ pub fn run() {
+@@ -6,6 +6,15 @@ use super::*;
+ use std::io::{BufWriter, Write};
+ use std::sync::OnceLock;
+ 
++/// CLI flag selecting a capture mode for a launch or forwarded secondary launch.
++fn capture_mode_flag(arg: &std::ffi::OsStr) -> Option<CaptureMode> {
++    match arg.to_str() {
++        Some("--capture") => Some(CaptureMode::Region),
++        Some("--capture-window") => Some(CaptureMode::Window),
++        _ => None,
++    }
++}
++
+ pub fn run() {
+     if std::env::var_os("CAPTURADOR_DIAG_HOTKEY").is_some() {
+         run_hotkey_diagnostic();
+@@ -28,14 +37,18 @@ pub fn run() {
          }
          startup_mark("capturador.run");
      }
@@ -4013,12 +4029,12 @@ index 240fdc9..f176e1a 100644
 +        eprintln!("capturador: could not apply the application icon: {error}");
      }
 -    rune::run_windows_with(RunOptions::default(), |_| {
-+    let start_capture = std::env::args_os().any(|arg| arg == "--capture");
++    let start_capture = std::env::args_os().find_map(|arg| capture_mode_flag(&arg));
 +    rune::run_windows_with(RunOptions::default(), move |_| {
          let startup_started = Instant::now();
          startup_mark("capturador.factory");
          // Screenshot-only hook (see docs/capturas): inert without CAPTURADOR_DEMO.
-@@ -55,7 +59,26 @@ pub fn run() {
+@@ -55,7 +68,22 @@ pub fn run() {
              .keep_running()
              .window_options(panel_window_options(start_hidden).windows(|_| panel_windows_options()))
              .on_focus(auto_hide_on_blur)
@@ -4026,19 +4042,15 @@ index 240fdc9..f176e1a 100644
 +            .on_window_geometry(panel_geometry)
 +            .on_open_args(|s, launch, _tx| {
 +                // Secondary launch: desktop entry reopens the panel; the
-+                // Hyprland F12 helper asks for a capture. A bare
-+                // `--background` launch must not pop the panel up.
-+                let mut wants_capture = false;
-+                let mut wants_background = false;
-+                for arg in launch.args() {
-+                    match arg.to_str() {
-+                        Some("--capture") => wants_capture = true,
-+                        Some("--background") => wants_background = true,
-+                        _ => {}
-+                    }
-+                }
-+                if wants_capture {
-+                    s.capture_mode(CaptureMode::Region);
++                // Hyprland F-keys helper asks for a region or window capture.
++                // A bare `--background` launch must not pop the panel up.
++                let wants_capture = launch.args().iter().find_map(|arg| capture_mode_flag(arg));
++                let wants_background = launch
++                    .args()
++                    .iter()
++                    .any(|arg| arg.to_str() == Some("--background"));
++                if let Some(mode) = wants_capture {
++                    s.capture_mode(mode);
 +                } else if !wants_background {
 +                    s.show_panel();
 +                }
@@ -4046,7 +4058,7 @@ index 240fdc9..f176e1a 100644
          let main = panel.handle();
          let init_main = main.clone();
          let connect_hud = main.clone();
-@@ -76,7 +99,7 @@ pub fn run() {
+@@ -76,7 +104,7 @@ pub fn run() {
          };
          let mut indicator = if hud_overlay.is_none() {
              let app = App::new(AppSpec::new(
@@ -4055,7 +4067,7 @@ index 240fdc9..f176e1a 100644
                  HUD_SIZE,
                  Hud::default,
                  hud,
-@@ -99,7 +122,7 @@ pub fn run() {
+@@ -99,7 +127,7 @@ pub fn run() {
              setup: Some(gallery::setup),
              poll: Some(gallery::poll),
              ..AppSpec::new(
@@ -4064,7 +4076,7 @@ index 240fdc9..f176e1a 100644
                  gallery::WINDOW_SIZE,
                  || Gallery::new(|_, _| {}),
                  gallery::view,
-@@ -184,15 +207,28 @@ pub fn run() {
+@@ -184,15 +212,28 @@ pub fn run() {
                      ui.update(move |s, tx| s.apply_pin_action(path, command, tx));
                      return;
                  }
@@ -4100,7 +4112,7 @@ index 240fdc9..f176e1a 100644
              })
          });
  
-@@ -230,7 +266,7 @@ pub fn run() {
+@@ -230,7 +271,7 @@ pub fn run() {
                  let tray_panel = tray_panel.clone();
                  let tray_settings = tray_settings.clone();
                  ready_main.update(move |s, _| {
@@ -4109,7 +4121,7 @@ index 240fdc9..f176e1a 100644
                  });
              });
          let panel = panel.init(move || {
-@@ -243,6 +279,7 @@ pub fn run() {
+@@ -243,6 +284,7 @@ pub fn run() {
                  pins: Some(pins),
                  tray: None,
                  preferences: loaded,
@@ -4117,7 +4129,7 @@ index 240fdc9..f176e1a 100644
                  prefs_path: preferences_path,
                  live_hotkeys,
                  shared_preferences: Some(shared_for_state),
-@@ -266,7 +303,13 @@ pub fn run() {
+@@ -266,7 +308,13 @@ pub fn run() {
          // `startup_done` para que `on_ready` no lo repita cuando ocurra.
          if start_hidden {
              main.update(move |s, _| {
@@ -4132,7 +4144,7 @@ index 240fdc9..f176e1a 100644
              });
          }
          let indicator = indicator
-@@ -311,11 +354,11 @@ pub fn run() {
+@@ -311,11 +359,11 @@ pub fn run() {
                          if let Err(error) =
                              platform::fit_client_size(&window, HUD_SIZE.0, HUD_SIZE.1)
                          {
@@ -4146,7 +4158,7 @@ index 240fdc9..f176e1a 100644
                          }
                          let native = window.clone();
                          report_hud.update(move |s, _| {
-@@ -338,11 +381,11 @@ pub fn run() {
+@@ -338,11 +386,11 @@ pub fn run() {
                          gallery::WINDOW_SIZE.0,
                          gallery::WINDOW_SIZE.1,
                      ) {
@@ -4160,7 +4172,7 @@ index 240fdc9..f176e1a 100644
                      }
                      let native = window.clone();
                      gallery_created.update(move |s, _| {
-@@ -358,6 +401,7 @@ pub fn run() {
+@@ -358,6 +406,7 @@ pub fn run() {
                      {
                          let mut options = WindowOptions::default();
                          options.visible = false;
@@ -4168,15 +4180,15 @@ index 240fdc9..f176e1a 100644
                          options.min_size = Some((640.0, 480.0));
                          options
                      }
-@@ -437,6 +481,7 @@ fn finish_startup(
+@@ -437,6 +486,7 @@ fn finish_startup(
      tray_panel: AppHandle<State>,
      tray_settings: AppHandle<settings::Settings>,
      migrate_startup: bool,
-+    start_capture: bool,
++    start_capture: Option<CaptureMode>,
  ) {
      if s.startup_done {
          return;
-@@ -450,7 +495,7 @@ fn finish_startup(
+@@ -450,7 +500,7 @@ fn finish_startup(
      // desactiva y una demo no escribe nada.
      if migrate_startup {
          if let Err(error) = crate::startup::migrate_legacy() {
@@ -4185,17 +4197,17 @@ index 240fdc9..f176e1a 100644
          }
      }
      // sync_hud se hace aquí y no en on_created: HUD, galería, aviso y estado
-@@ -460,6 +505,9 @@ fn finish_startup(
+@@ -460,6 +510,9 @@ fn finish_startup(
      s.reconcile_printscreen_startup();
      s.retry_shortcuts();
      s.sync_settings_status();
-+    if start_capture {
-+        s.capture_mode(CaptureMode::Region);
++    if let Some(mode) = start_capture {
++        s.capture_mode(mode);
 +    }
      if let Some(path) = s.prefs_path.clone() {
          preferences::spawn_orphan_cleanup(path);
      }
-@@ -494,7 +542,7 @@ fn start_tray(
+@@ -494,7 +547,7 @@ fn start_tray(
      }) {
          Ok(tray) => Some(tray),
          Err(error) => {
