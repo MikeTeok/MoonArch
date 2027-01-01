@@ -121,6 +121,8 @@ fn drawer_layout_inner(
   content_w: f64,
   content_h: f64,
   pad_x: f64,
+  gap: f64,
+  min_width: f64,
   progress: f64,
   centered: bool,
 ) -> PanelGeom {
@@ -147,7 +149,7 @@ fn drawer_layout_inner(
   let p = progress.clamp(0.0, 1.0);
   let available = (width - 8.0).max(1.0);
   let full_w = (content_w + 2.0 * pad_x)
-    .max(280.0_f64.min(available))
+    .max(min_width.min(available))
     .max(closed_w + 24.0)
     .min(available);
   // Split layout: grow the panel out of the pill's own width, in step with
@@ -164,9 +166,9 @@ fn drawer_layout_inner(
     closed_x.clamp(0.0, (width - panel_w).max(0.0))
   };
   let content_x = panel_x + (panel_w - content_w) / 2.0;
-  let content_y = vgap + bar_h + PANEL_GAP;
+  let content_y = vgap + bar_h + gap;
   let panel_y = vgap;
-  let panel_h = bar_h + (PANEL_GAP + content_h) * p;
+  let panel_h = bar_h + (gap + content_h) * p;
 
   let (single_x, single_y, single_w, single_h) = if single.width > 1.0 && single.height > 1.0 {
     (
@@ -215,7 +217,7 @@ pub fn drawer_layout(
   progress: f64,
 ) -> PanelGeom {
   drawer_layout_inner(
-    b, window_width, closed, single, content_w, content_h, pad_x, progress, true,
+    b, window_width, closed, single, content_w, content_h, pad_x, PANEL_GAP, 280.0, progress, true,
   )
 }
 
@@ -231,7 +233,27 @@ pub fn drawer_layout_left(
   progress: f64,
 ) -> PanelGeom {
   drawer_layout_inner(
-    b, window_width, closed, single, content_w, content_h, pad_x, progress, false,
+    b, window_width, closed, single, content_w, content_h, pad_x, PANEL_GAP, 280.0, progress, false,
+  )
+}
+
+/// Centered drawer with a custom vertical gap and minimum width, used by the
+/// compact volume drawer.
+#[allow(clippy::too_many_arguments)]
+pub fn drawer_layout_tuned(
+  b: config::BarPrefs,
+  window_width: f64,
+  closed: Rect,
+  single: Rect,
+  content_w: f64,
+  content_h: f64,
+  pad_x: f64,
+  gap: f64,
+  min_width: f64,
+  progress: f64,
+) -> PanelGeom {
+  drawer_layout_inner(
+    b, window_width, closed, single, content_w, content_h, pad_x, gap, min_width, progress, true,
   )
 }
 

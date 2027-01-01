@@ -10,16 +10,20 @@ use std::time::Duration;
 
 const HIDE: Duration = Duration::from_millis(1500);
 /// Single-row content width: icon + horizontal track + percentage label.
-const CONTENT_W: f64 = 256.0;
-/// Row height plus 12px bottom breathing room.
-const CONTENT_H: f64 = 32.0;
+const CONTENT_W: f64 = 196.0;
+/// Row height plus 10px bottom breathing room.
+const CONTENT_H: f64 = 28.0;
 /// Horizontal outer padding once the drawer has expanded.
 const PAD_X: f64 = 12.0;
-const ROW_H: f32 = 20.0;
-const ROW_GAP: u32 = 10;
-const ICON_W: u32 = 16;
+/// Small gap below the date bar so the meter sits close to the text.
+const VOLUME_GAP: f64 = 2.0;
+/// Minimum expanded width (fits the single-row content with 12px padding).
+const MIN_WIDTH: f64 = 220.0;
+const ROW_H: f32 = 18.0;
+const ROW_GAP: u32 = 8;
+const ICON_W: u32 = 15;
 const LABEL_W: f32 = 38.0;
-const TRACK_W: f32 = 182.0;
+const TRACK_W: f32 = 127.0;
 const TRACK_H: f32 = 8.0;
 
 /// Same emphasized open/close curves as the calendar drawer.
@@ -86,7 +90,7 @@ pub fn controller(
     };
     // Same growth as the calendar: start at the date pill's width, then
     // widen to fit the single-row volume content as the drawer opens.
-    let geom = calendar::drawer_layout(
+    let geom = calendar::drawer_layout_tuned(
       b,
       out_w,
       closed,
@@ -94,6 +98,8 @@ pub fn controller(
       CONTENT_W,
       CONTENT_H,
       PAD_X,
+      VOLUME_GAP,
+      MIN_WIDTH,
       p,
     );
     let active = (is_open || p > 0.001) && here.get();
@@ -208,7 +214,7 @@ pub fn content(cx: &Cx, view: VolumeDrawer) -> Stack {
         let dy = if f.geom.split {
           0.0
         } else {
-          (f.progress - 1.0) * (calendar::PANEL_GAP + CONTENT_H)
+          (f.progress - 1.0) * (VOLUME_GAP + CONTENT_H)
         };
         Style::new()
           .left((f.geom.content_x - f.geom.panel.x) as f32)
