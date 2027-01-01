@@ -177,15 +177,39 @@ fn failure_notice(message: &str) -> String {
 /// the VT back to text mode, the user sees a calm solid colour instead of
 /// a black TTY before Hyprland draws its first frame.
 ///
+/// The kernel console palette is global across every virtual terminal, so
+/// only entry 0 (the console background) is changed to the Warm Moon base
+/// colour. Keeping the standard foreground/colour entries lets Ctrl+Alt+F2
+/// through Ctrl+Alt+F6 show their getty prompts normally; making every entry
+/// `#232136` left those terminals with invisible text on an invisible
+/// background.
+///
 /// This only works from a process that still has the VT as its controlling
 /// terminal (or with `CAP_SYS_TTY_CONFIG`). `sway`'s `exec` calls `setsid`,
 /// so the greeter session wrapper runs `--prepare-console` before starting
 /// sway; `main` also exposes this mode for that purpose.
 fn prepare_console() -> bool {
   const PIO_CMAP: libc::c_ulong = 0x4B71;
+  const CONSOLE_BASE: [u8; 3] = [0x23, 0x21, 0x36];
+  // Standard Linux console palette entries 1-15.
+  const DEFAULT_RED: [u8; 16] = [
+    0x00, 0xaa, 0x00, 0xaa, 0x00, 0xaa, 0x00, 0xaa, 0x55, 0xff, 0x55, 0xff, 0x55, 0xff, 0x55, 0xff,
+  ];
+  const DEFAULT_GREEN: [u8; 16] = [
+    0x00, 0x00, 0xaa, 0xaa, 0x00, 0x00, 0xaa, 0xaa, 0x55, 0x55, 0xff, 0xff, 0x55, 0x55, 0xff, 0xff,
+  ];
+  const DEFAULT_BLUE: [u8; 16] = [
+    0x00, 0x00, 0x00, 0x00, 0xaa, 0xaa, 0xaa, 0xaa, 0x55, 0x55, 0x55, 0x55, 0xff, 0xff, 0xff, 0xff,
+  ];
+
   let mut palette = [0_u8; 48];
-  for entry in palette.chunks_exact_mut(3) {
-    entry.copy_from_slice(&[0x23, 0x21, 0x36]);
+  for (index, entry) in palette.chunks_exact_mut(3).enumerate() {
+    let rgb = if index == 0 {
+      CONSOLE_BASE
+    } else {
+      [DEFAULT_RED[index], DEFAULT_GREEN[index], DEFAULT_BLUE[index]]
+    };
+    entry.copy_from_slice(&rgb);
   }
 
   let mut opened = None;

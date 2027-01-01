@@ -202,6 +202,12 @@ It builds the release greeter, installs `/usr/local/bin/warm-moon-greeter` and
 `greetd.service`. Those `/etc` files are not under `$HOME` and are installed only by
 the script.
 
+The greeter's console preparation only changes palette entry 0 (background) to
+`#232136`; the standard console foreground/colour entries remain intact, so
+`Ctrl+Alt+F2` through `Ctrl+Alt+F6` show normal, readable getty prompts. `Ctrl+Alt+F1`
+returns to the greeter on tty1. (The kernel console palette is global across VTs, so
+setting every entry to `#232136` made the other TTYs appear completely blank.)
+
 ## 4. Finish desktop integration
 
 1. **GTK theme / icons:** after installing MacTahoe, run `restore.sh` again or:
