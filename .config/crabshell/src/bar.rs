@@ -396,8 +396,8 @@ pub fn bar(cx: &Cx, output: &Output) -> PanelWindow {
                     .align(Align::Center)
                     .gap(up(2.0, scale))
                     .style(move || pill(p))
-                    .child(clipboard_button(cx, scale))
-                    .child(tray),
+                    .child(tray)
+                    .child(clipboard_button(cx, scale)),
                 )
                 .child(
                   Row::new()
@@ -467,13 +467,13 @@ pub fn bar(cx: &Cx, output: &Output) -> PanelWindow {
                 .justify(Justify::End)
                 .align(Align::Center)
                 .gap(up(2.0, scale))
+                .child(tray)
                 .child(
                   Row::new()
                     .geometry(clipboard_rect)
                     .align(Align::Center)
                     .child(clipboard_button(cx, scale)),
                 )
-                .child(tray)
                 .child(
                   Row::new()
                     .geometry(right_rect)
