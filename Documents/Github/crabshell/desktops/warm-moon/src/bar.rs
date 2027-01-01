@@ -70,6 +70,7 @@ pub fn bar(cx: &Cx, output: &Output) -> PanelWindow {
   let left_rect = cx.signal(Rect::default());
   let music_rect = cx.signal(Rect::default());
   let center_rect = cx.signal(Rect::default());
+  let clipboard_rect = cx.signal(Rect::default());
   let right_rect = cx.signal(Rect::default());
   let clock_rect = cx.signal(Rect::default());
 
@@ -120,6 +121,7 @@ pub fn bar(cx: &Cx, output: &Output) -> PanelWindow {
       if music_shown.get() && !(pick_music && panel.is_some()) {
         rects.push(music_rect.get());
       }
+      rects.push(clipboard_rect.get());
       rects.push(right_rect.get());
       if !(!pick_music && f.active && panel.is_some()) {
         rects.push(center_rect.get());
@@ -326,6 +328,14 @@ pub fn bar(cx: &Cx, output: &Output) -> PanelWindow {
                 .style(move || Style::new().grow(1.0).basis(0.0))
                 .justify(Justify::End)
                 .align(Align::Center)
+                .gap(up(10.0, scale))
+                .child(
+                  Row::new()
+                    .geometry(clipboard_rect)
+                    .align(Align::Center)
+                    .style(move || pill(p))
+                    .child(clipboard_button(cx, scale)),
+                )
                 .child(
                   Row::new()
                     .geometry(right_rect)
@@ -388,6 +398,8 @@ pub fn bar(cx: &Cx, output: &Output) -> PanelWindow {
                 .style(move || Style::new().grow(1.0).basis(0.0))
                 .justify(Justify::End)
                 .align(Align::Center)
+                .gap(up(2.0, scale))
+                .child(clipboard_button(cx, scale))
                 .child(status),
             )
         };
@@ -778,8 +790,8 @@ fn clock(cx: &Cx, scale: f32, rect: Signal<Rect>) -> Button {
   .on_click(move |cx| state::toggle(cx, Panel::Calendar))
 }
 
-/// Wi-Fi/network, volume, Bluetooth, battery, clipboard and power, using
-/// Warm Moon's Nerd Font glyphs, palette colours and order.
+/// Wi-Fi/network, volume, Bluetooth, battery and power, using Warm Moon's
+/// Nerd Font glyphs, palette colours and order.
 fn status(cx: &Cx, scale: f32) -> Row {
   let net = cx.network();
   let wifi_enabled = net.wifi_enabled();
@@ -831,7 +843,6 @@ fn status(cx: &Cx, scale: f32) -> Row {
   let hover_net = cx.signal(false);
   let hover_volume = cx.signal(false);
   let hover_bt = cx.signal(false);
-  let hover_clipboard = cx.signal(false);
   let hover_power = cx.signal(false);
   let control_hover = cx.memo(move || {
     hover_net.get() || hover_volume.get() || hover_bt.get()
@@ -939,19 +950,6 @@ fn status(cx: &Cx, scale: f32) -> Row {
   .on_right_click(|cx| menus::bar_menu(cx))
   .on_click(move |cx| state::toggle(cx, Panel::Control));
 
-  let clipboard_button = Button::new(
-    Icon::new("clipboard-outline-symbolic")
-      .size(sz)
-      .tint(move || Some(if hover_clipboard.get() { accent() } else { text() })),
-  )
-  .accessible_name("Clipboard history")
-  .hovered(hover_clipboard)
-  .style(button_style)
-  .hover_style(move || Style::new().background(hover()))
-  .pressed_style(move || Style::new().scale(0.95))
-  .on_right_click(|cx| menus::bar_menu(cx))
-  .on_click(move |cx| state::toggle(cx, Panel::Clipboard));
-
   let power = Button::new(
     Text::new(GLYPH_POWER).style(move || {
       Style::new()
@@ -983,6 +981,27 @@ fn status(cx: &Cx, scale: f32) -> Row {
     .gap(up(2.0, scale))
     .child(controls)
     .child(battery_button)
-    .child(clipboard_button)
     .child(power)
+}
+
+/// The clipboard-history button shown in its own small bar beside the
+/// status bar in separated layout, or inline in a single bar.
+fn clipboard_button(cx: &Cx, scale: f32) -> Button {
+  let hover_clip = cx.signal(false);
+  let sz = isz(17.0, scale);
+  let pad_v = up(7.0, scale);
+  let pad_h = up(8.0, scale);
+  let radius = (10.0 * scale).max(4.0);
+  Button::new(
+    Icon::new("clipboard-outline-symbolic")
+      .size(sz)
+      .tint(move || Some(if hover_clip.get() { accent() } else { text() })),
+  )
+  .accessible_name("Clipboard history")
+  .hovered(hover_clip)
+  .style(move || Style::new().padding(pad_v, pad_h).radius(radius).transition(FADE))
+  .hover_style(move || Style::new().background(hover()))
+  .pressed_style(move || Style::new().scale(0.95))
+  .on_right_click(|cx| menus::bar_menu(cx))
+  .on_click(move |cx| state::toggle(cx, Panel::Clipboard))
 }
