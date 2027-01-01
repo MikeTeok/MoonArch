@@ -235,6 +235,79 @@ pub fn drawer_layout_left(
   )
 }
 
+/// Drawer layout that keeps the closed pill's exact width: used by the
+/// volume drawer so the date pill's background extends downward without
+/// widening. The panel is centered under `closed` in single-bar layout.
+pub fn drawer_layout_fixed_width(
+  b: config::BarPrefs,
+  window_width: f64,
+  closed: Rect,
+  single: Rect,
+  content_h: f64,
+  pad_x: f64,
+  progress: f64,
+) -> PanelGeom {
+  let split = b.split;
+  let vgap = b.vertical_gap.round().max(0.0) as f64;
+  let bar_h = b.height.round().max(1.0) as f64;
+  let radius = b.radius as f64;
+  let width = if window_width > 1.0 { window_width } else { 1920.0 };
+  let closed_w = if closed.width > 1.0 {
+    closed.width as f64
+  } else {
+    150.0
+  };
+  let closed_x = if closed.width > 1.0 {
+    closed.x as f64
+  } else {
+    (width - closed_w) / 2.0
+  };
+  let anchor_x = closed_x + closed_w / 2.0;
+  let p = progress.clamp(0.0, 1.0);
+  let panel_w = closed_w;
+  let panel_x = if split {
+    closed_x.clamp(0.0, (width - panel_w).max(0.0))
+  } else {
+    (anchor_x - panel_w / 2.0).clamp(0.0, (width - panel_w).max(0.0))
+  };
+  let content_x = panel_x + pad_x;
+  let content_y = vgap + bar_h + PANEL_GAP;
+  let panel_y = vgap;
+  let panel_h = bar_h + (PANEL_GAP + content_h) * p;
+  let (single_x, single_y, single_w, single_h) = if single.width > 1.0 && single.height > 1.0 {
+    (
+      single.x as f64,
+      single.y as f64,
+      single.width as f64,
+      single.height as f64,
+    )
+  } else {
+    (0.0, vgap, width, bar_h)
+  };
+  PanelGeom {
+    split,
+    window_width: width,
+    bar_y: vgap,
+    bar_h,
+    panel: Geometry {
+      x: panel_x,
+      y: panel_y,
+      width: panel_w,
+      height: panel_h,
+      radius,
+      anchor_x,
+    },
+    closed_x,
+    closed_w,
+    single_x,
+    single_y,
+    single_w,
+    single_h,
+    content_x,
+    content_y,
+  }
+}
+
 fn layout(
   b: config::BarPrefs,
   window_width: f64,

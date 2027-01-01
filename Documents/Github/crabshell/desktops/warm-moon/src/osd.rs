@@ -1,155 +1,217 @@
-//! The vertical volume pill near the right edge: it springs in from beyond the
-//! right edge with Warm Moon's bounce, lingers, then glides back out.
+//! The embedded horizontal volume drawer: expands down from the date bar
+//! with the same motion as the calendar drawer, showing a compact horizontal
+//! volume bar and percentage.
 
+use crate::calendar;
+use crate::config;
 use crate::theme::*;
 use crabshell::prelude::*;
 use std::time::Duration;
 
 const HIDE: Duration = Duration::from_millis(1500);
-/// Volume popup pill geometry; the pill shares the shell background and the
-/// fill is an opaque accent-colored glow from the bottom.
-const PILL_W: f32 = 30.0;
-const PILL_H: f32 = 135.0;
-const PILL_RADIUS: f32 = PILL_W / 2.0;
-const VOLUME_MAX: f32 = 101.0;
-/// Warm Moon's entry spring (stiffness 380, damping coefficient 20). The
-/// ratio is 20 / (2 * sqrt(380)) ≈ 0.513, slightly underdamped so it passes
-/// the resting point and bounces back.
-const SLIDE_IN: Spring = Spring::new(380.0, 0.513).epsilon(0.05);
-const SLIDE_IN_TRANSITION: Transition = Transition::spring(SLIDE_IN);
-/// Warm Moon's plain, constant-speed slide out after the grace period.
-const SLIDE_OUT_MS: u64 = 260;
-const SLIDE_OUT_TRANSITION: Transition = Transition::new(SLIDE_OUT_MS as u32).easing(Easing::Linear);
-/// The window stays alive a little past the slide-out so the final off-screen
-/// frame is drawn before it is freed.
-const SLIDE_OUT_LINGER: Duration = Duration::from_millis(SLIDE_OUT_MS + 30);
-/// Distance from the resting place to fully off-screen on the right; the
-/// window clips at the screen edge, so the pill and its shadow enter and leave
-/// from there. The wider shadow room needs ~80 px to clear the edge.
-const SLIDE_DISTANCE: f32 = 80.0;
+/// Height of the volume content, including the 12px bottom breathing room.
+const CONTENT_H: f64 = 46.0;
+/// Horizontal inset inside the date bar width.
+const PAD_X: f64 = 14.0;
+const TRACK_H: f32 = 8.0;
 
-pub fn setup(cx: &Cx) {
+/// Same emphasized open/close curves as the calendar drawer.
+const OPEN: Transition = Transition::new(420).easing(Easing::Bezier(0.05, 0.7, 0.1, 1.0));
+const CLOSE: Transition = Transition::new(240).easing(Easing::Bezier(0.3, 0.0, 0.8, 0.15));
+
+#[derive(Clone, Copy)]
+pub struct VolumeDrawer {
+  pub frame: Memo<calendar::DrawerFrame>,
+  pub volume: Memo<Option<u32>>,
+  pub muted: Memo<Option<bool>>,
+}
+
+/// Builds the transient volume-drawer state for one output. A volume or mute
+/// change opens the drawer, restarts the linger timer, and collapses it after
+/// 1.5 seconds without further changes.
+pub fn controller(
+  cx: &Cx,
+  monitor: String,
+  center_rect: Signal<Rect>,
+  clock_rect: Signal<Rect>,
+  single_rect: Signal<Rect>,
+) -> VolumeDrawer {
   let sink = cx.audio().default_sink();
   let volume = cx.memo(move || sink.with(|s| s.as_ref().map(|s| s.volume_percent)));
   let muted = cx.memo(move || sink.with(|s| s.as_ref().map(|s| s.muted)));
-  let present = cx.signal(false);
-  let leaving = cx.signal(false);
-  let exit = cx.after(SLIDE_OUT_LINGER, move || {
-    present.set(false);
-    leaving.set(false);
-  }).stopped();
-  let hide = cx.after(HIDE, move || {
-    leaving.set(true);
-    exit.restart();
-  }).stopped();
+  let open = cx.signal(false);
+  let hide = cx.after(HIDE, move || open.set(false)).stopped();
   cx.on_change(
-    move || volume.get(),
-    move |_, _: &u32| {
-      present.set(true);
-      leaving.set(false);
-      exit.stop();
+    move || match (volume.get(), muted.get()) {
+      (Some(v), Some(m)) => Some((v, m)),
+      _ => None,
+    },
+    move |_, _: &(u32, bool)| {
+      open.set(true);
       hide.restart();
     },
   );
+
   let focused = cx.focused_output();
-  cx.per_output(move |cx, output| {
-    let name = output.name();
-    let here = cx.memo(move || focused.with(|f| f.as_deref().is_none_or(|f| f == name)));
-    let at = output.clone();
-    cx.lazy_window(
-      move || present.get() && here.get(),
-      move |cx| window(cx, &at, volume, muted, leaving),
-    );
-    Vec::<PanelWindow>::new()
+  let monitor_for_focus = monitor.clone();
+  let here = cx.memo(move || {
+    focused.with(|f| f.as_deref().is_none_or(|f| f == monitor_for_focus.as_str()))
   });
+  let info = cx.output_info(monitor);
+  let progress = cx.animate(
+    move || if open.get() { 1.0_f32 } else { 0.0 },
+    move || if open.get_untracked() { OPEN } else { CLOSE },
+  );
+  let frame = cx.memo(move || {
+    let is_open = open.get();
+    let p = f64::from(progress.get().clamp(0.0, 1.0));
+    let _ = center_rect.get();
+    let _ = clock_rect.get();
+    let _ = single_rect.get();
+    let _ = crate::theme::shell_bg();
+    let _ = crate::theme::bar_border();
+    let b = config::bar();
+    let out_w = info.with(|o| o.as_ref().map_or(0.0, |o| o.width as f64));
+    let closed = if b.split {
+      center_rect.get()
+    } else {
+      clock_rect.get()
+    };
+    let geom = calendar::drawer_layout_fixed_width(
+      b,
+      out_w,
+      closed,
+      single_rect.get(),
+      CONTENT_H,
+      PAD_X,
+      p,
+    );
+    let active = (is_open || p > 0.001) && here.get();
+    let content_alpha = if b.split {
+      let a = ((p - 0.84) / 0.14).clamp(0.0, 1.0);
+      a * a * (3.0 - 2.0 * a)
+    } else {
+      (p * 1.4 - 0.2).clamp(0.0, 1.0)
+    };
+    calendar::DrawerFrame {
+      geom,
+      active,
+      opens: is_open,
+      done: p > 0.999,
+      progress: p,
+      content_alpha,
+      shadow_factor: if active { 1.0 } else { 0.0 },
+    }
+  });
+  VolumeDrawer {
+    frame,
+    volume,
+    muted,
+  }
 }
 
-fn window(
-  cx: &Cx,
-  output: &Output,
-  volume: Memo<Option<u32>>,
-  muted: Memo<Option<bool>>,
-  leaving: Signal<bool>,
-) -> PanelWindow {
-  let rect = cx.signal(Rect::default());
-  let offset = cx.animate_from(
-    SLIDE_DISTANCE,
-    move || if leaving.get() { SLIDE_DISTANCE } else { 0.0 },
-    move || {
-      if leaving.get() {
-        SLIDE_OUT_TRANSITION
-      } else {
-        SLIDE_IN_TRANSITION
-      }
-    },
-  );
-  let percent = move || volume.with(|v| v.as_ref().copied().unwrap_or(0).min(100));
-  let is_muted = move || muted.with(|m| m.unwrap_or(false)) || percent() == 0;
-  let fill_h = move || (percent() as f32 / VOLUME_MAX * PILL_H).clamp(0.0, PILL_H);
+pub fn content(cx: &Cx, view: VolumeDrawer) -> Stack {
+  let _ = cx;
+  let frame = view.frame;
+  let percent = move || view.volume.with(|v| v.as_ref().copied().unwrap_or(0).min(100));
+  let muted_now = move || view.muted.with(|m| m.unwrap_or(false));
+  let is_silent = move || muted_now() || percent() == 0;
+  let label = move || {
+    if muted_now() {
+      String::from("Muted")
+    } else {
+      format!("{}%", percent())
+    }
+  };
+  let content_w = move || {
+    (frame.with(|f| f.geom.panel.width) - 2.0 * PAD_X)
+      .max(0.0) as f32
+  };
 
-  let pill = Stack::new()
-    .mapped_geometry(rect)
-    .style(move || Style::new()
-      .width(PILL_W)
-      .height(PILL_H)
-      .radius(PILL_RADIUS)
-      .background(shell_bg())
-      .border(1.0, border().with_alpha(0.5))
-      .shadow(SHADOW)
-      .clip(true)
-      .translate(offset.get(), 0.0))
+  let header = Row::new()
+    .align(Align::Center)
+    .justify(Justify::SpaceBetween)
+    .style(move || Style::new().width(content_w()).height(18.0))
     .child(
-      Row::new().style(move || {
-        let h = fill_h();
-        let radius = PILL_RADIUS.min(PILL_W / 2.0).min(h / 2.0);
-        Style::new()
-          .left(0.0)
-          .right(0.0)
-          .bottom(0.0)
-          .height(h)
-          .radius(radius)
-          .background(accent())
-      }),
+      Icon::new(move || named(speaker(is_silent(), percent())))
+        .size(15)
+        .tint(move || Some(if is_silent() { muted() } else { text() })),
     )
     .child(
-      Icon::new(move || {
-        named(if is_muted() {
-          "audio-volume-muted-symbolic"
-        } else {
-          "audio-volume-high-symbolic"
-        })
-      })
-      .size(18)
-      .tint(move || Some(text()))
-      .style(move || Style::new().left(6.0).bottom(7.0)),
+      Text::new(label).style(move || {
+        Style::new()
+          .font(medium(12.0))
+          .color(if is_silent() { muted() } else { text() })
+      }),
     );
 
-  let info = cx.output_info(output.name());
-  PanelWindow::new(output)
-    .anchors(Edge::Top | Edge::Right)
-    .margins(move || {
-      let h = info.with(|i| i.as_ref().map_or(1080, |i| i.height)) as f32;
-      let top = (h * 0.43).round() as i32 - crate::panels::PAD_TOP as i32;
-      Margins::new(top.max(0), 0, 0, 0)
+  let fill = Row::new()
+    .visible(move || percent() > 0)
+    .style(move || {
+      let w = content_w() * (percent() as f32 / 100.0);
+      let radius = (w / 2.0).min(TRACK_H / 2.0);
+      Style::new()
+        .left(0.0)
+        .top(0.0)
+        .width(w)
+        .height(TRACK_H)
+        .radius(radius)
+        .background(if muted_now() { muted() } else { accent() })
+        .transition(FADE)
+    });
+
+  let track = Stack::new()
+    .style(move || {
+      Style::new()
+        .width(content_w())
+        .height(TRACK_H)
+        .radius(TRACK_H / 2.0)
+        .background(highlight_med())
     })
-    .layer(Layer::Overlay)
-    .exclusive_zone(-1)
-    .keyboard_focus(KeyboardFocus::None)
-    .mask(Region::empty())
-    .fit_content(true)
-    .namespace("warm-moon-osd")
-    .style(move || Style::new().font(sans(14.0)).color(text()))
-    .blur(crate::panels::rounded_region(rect, PILL_RADIUS))
+    .child(fill);
+
+  let body = Column::new()
+    .gap(8)
+    .child(header)
+    .child(track);
+
+  Stack::new()
+    .accessible_name(move || {
+      if muted_now() {
+        String::from("Volume muted")
+      } else {
+        format!("Volume {} percent", percent())
+      }
+    })
+    .visible(move || {
+      let f = frame.get();
+      f.active && f.content_alpha > 0.001 && f.geom.panel.y + f.geom.panel.height > f.geom.content_y
+    })
+    .style(move || {
+      let f = frame.with(|f| *f);
+      let content_bottom = f.geom.panel.y + f.geom.panel.height;
+      let clip_h = (content_bottom - f.geom.content_y).max(0.0);
+      Style::new()
+        .left(f.geom.panel.x as f32)
+        .top(f.geom.content_y as f32)
+        .width(f.geom.panel.width as f32)
+        .height(clip_h as f32)
+        .clip(true)
+    })
     .child(
-      Row::new()
-        .style(
-          move || Style::new()
-            .padding_top(crate::panels::PAD_TOP)
-            .padding_bottom(crate::panels::PAD_BOTTOM)
-            .padding_left(crate::panels::PAD_SIDE)
-            // The eww 98% x position leaves 11 px from the pill to the edge.
-            .padding_right(11),
-        )
-        .child(pill),
+      body.style(move || {
+        let f = frame.with(|f| *f);
+        let dy = if f.geom.split {
+          0.0
+        } else {
+          (f.progress - 1.0) * (calendar::PANEL_GAP + CONTENT_H)
+        };
+        Style::new()
+          .left((f.geom.content_x - f.geom.panel.x) as f32)
+          .top(dy as f32)
+          .width(content_w())
+          .height(CONTENT_H as f32)
+          .opacity(f.content_alpha as f32)
+      }),
     )
 }

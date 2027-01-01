@@ -17,6 +17,7 @@ mod menus;
 mod music;
 mod osd;
 mod panels;
+
 mod session;
 mod settings;
 mod state;
@@ -136,7 +137,6 @@ fn main() {
 
     state::ipc(cx);
     lock::setup(cx);
-    osd::setup(cx);
     // Start recording clipboard history at shell startup, capped at 10
     // entries, so the history panel has entries copied before it is opened.
     clipboard::setup(cx);

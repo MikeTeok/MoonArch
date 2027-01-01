@@ -7,6 +7,7 @@ use crate::calendar;
 use crate::config;
 use crate::menus;
 use crate::music;
+use crate::osd;
 use crate::panels;
 use crate::state::{self, Panel};
 use crate::theme::*;
@@ -58,11 +59,14 @@ fn pick_music_drawer(cal: calendar::DrawerFrame, music: calendar::DrawerFrame) -
 fn active_drawer(
   cal: calendar::DrawerFrame,
   music: calendar::DrawerFrame,
+  volume: calendar::DrawerFrame,
 ) -> calendar::DrawerFrame {
   if pick_music_drawer(cal, music) {
     music
-  } else {
+  } else if cal.active {
     cal
+  } else {
+    volume
   }
 }
 
@@ -98,7 +102,30 @@ pub fn bar(cx: &Cx, output: &Output) -> PanelWindow {
     music_rect,
     single_rect,
   );
-  let drawer = cx.memo(move || active_drawer(frame.get(), music_frame.get()));
+  let volume = osd::controller(cx, monitor.clone(), center_rect, clock_rect, single_rect);
+  // The date bar's drawer surface is shared by the calendar and the transient
+  // volume OSD; explicit calendar/music panels win while they are open.
+  let volume_eff = cx.memo(move || {
+    let mut f = volume.frame.get();
+    if frame.get().active || music_frame.get().active {
+      f.active = false;
+      f.content_alpha = 0.0;
+      f.progress = 0.0;
+      f.opens = false;
+      f.done = false;
+      f.shadow_factor = 0.0;
+    }
+    f
+  });
+  let center_frame = cx.memo(move || {
+    let cal = frame.get();
+    if cal.active {
+      cal
+    } else {
+      volume_eff.get()
+    }
+  });
+  let drawer = cx.memo(move || active_drawer(frame.get(), music_frame.get(), volume_eff.get()));
 
   let key = cx.memo(move || format!("{:?}|{:?}", config::bar(), config::palette()));
 
@@ -110,7 +137,7 @@ pub fn bar(cx: &Cx, output: &Output) -> PanelWindow {
     let cf = frame.get();
     let mf = music_frame.get();
     let pick_music = pick_music_drawer(cf, mf);
-    let f = if pick_music { mf } else { cf };
+    let f = active_drawer(cf, mf, volume_eff.get());
     let radius = b.radius;
     let panel = if f.active {
       calendar::panel_region(&f)
@@ -296,10 +323,10 @@ pub fn bar(cx: &Cx, output: &Output) -> PanelWindow {
                 .align(Align::Center)
                 .style(move || {
                   let b = config::bar();
-                  let f = frame.get();
-                  // While the calendar is revealing, the canvas owns this
-                  // pill's fill and border, and the shadow hands over to the
-                  // calendar card's shadow widget.
+                  let f = center_frame.get();
+                  // While the calendar or volume drawer is revealing, the
+                  // canvas owns this pill's fill and border, and the shadow
+                  // hands over to the drawer card's shadow widget.
                   let mut st = if f.active {
                     Style::new()
                       .background(CLEAR)
@@ -414,6 +441,14 @@ pub fn bar(cx: &Cx, output: &Output) -> PanelWindow {
 
   let calendar_content = calendar::content(cx, cal_open, frame);
   let music_content = music::content(cx, music_frame);
+  let volume_content = osd::content(
+    cx,
+    osd::VolumeDrawer {
+      frame: volume_eff,
+      volume: volume.volume,
+      muted: volume.muted,
+    },
+  );
   let any_open = cx.signal(false);
   cx.effect(move || any_open.set(cal_open.get() || mus_open.get()));
 
@@ -463,7 +498,8 @@ pub fn bar(cx: &Cx, output: &Output) -> PanelWindow {
         .child(surface)
         .child(content)
         .child(calendar_content)
-        .child(music_content),
+        .child(music_content)
+        .child(volume_content),
     )
 }
 
