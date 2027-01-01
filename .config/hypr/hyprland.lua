@@ -435,13 +435,6 @@ hl.window_rule({
     no_anim = true,
 })
 
--- Aurora: uniform 60% translucency at the compositor level. Its theme colors
--- are opaque so the nested library/left/right panels stay the same colour.
-hl.window_rule({
-    name    = "aurora-warm-moon-opacity",
-    match   = { class = "SteamInRust" },
-    opacity = "0.6 override 0.6 override 1.0 override",
-})
 
 -- Hyprland-run windowrule
 hl.window_rule({

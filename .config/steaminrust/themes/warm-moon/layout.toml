@@ -1,0 +1,101 @@
+# Warm Moon library layout: transparent left/center panels so the single
+# default shell background shows through evenly across the whole window.
+
+[[library]]
+type = "panel"
+side = "left"
+size = 280
+style = { bg = "transparent", border_right = { width = 1, color = "$border@0.45" }, padding = [8, 8, 0, 8], gap = 8 }
+
+[[library.children]]
+type = "row"
+align = "center"
+style = { height = 34, gap = 6 }
+
+[[library.children.children]]
+type = "button"
+label = "Library home"
+icon = "house"
+action = "navigate:library"
+style = { width = "fill", height = 34, bg = "$raised", active_bg = "$surface_hover", hover_bg = "$surface_hover", radius = 10, align = "start", padding = [0, 12, 0, 12], font_size = 13.5, font_weight = "medium", color = "$text" }
+
+[[library.children.children]]
+type = "button"
+label = ""
+icon = "grid"
+action = "library:collections"
+style = { width = 34, height = 34, bg = "$surface", hover_bg = "$surface_hover", radius = 10, align = "center", font_size = 15, color = "$text_dim", hover_color = "$text" }
+
+[[library.children]]
+type = "spacer"
+size = 4
+
+[[library.children]]
+type = "library_filters"
+variant = "default"
+
+[[library.children]]
+type = "library_search"
+placeholder = "Search games"
+show_filter_button = true
+style = { bg = "$raised", radius = 10, height = 32 }
+
+[[library.children]]
+type = "spacer"
+size = 2
+
+[[library.children]]
+type = "library_list"
+group_by = "installed"
+row_height = 26
+icon_size = 20
+group_headers = true
+show_counts = true
+style = { font_size = 13 }
+
+[[library]]
+type = "panel"
+side = "center"
+style = { bg = "transparent" }
+
+[[library.children]]
+type = "library_home_or_detail"
+
+[[library.children.children]]
+type = "scroll"
+direction = "vertical"
+
+[[library.children.children.children]]
+type = "box"
+style = { padding = [16, 24, 28, 24], gap = 32 }
+
+[[library.children.children.children.children]]
+type = "whats_new_shelf"
+title = "What's New"
+card_width = 318
+card_height = 179
+card_radius = 10
+date_above = true
+max_items = 12
+gap = 16
+
+[[library.children.children.children.children]]
+type = "recent_games_shelf"
+title = "Recent Games"
+featured_first = true
+featured_width = 376
+capsule_width = 179
+capsule_height = 268
+card_radius = 10
+gap = 16
+
+[[library.children.children.children.children]]
+type = "all_games_grid"
+title = "All Games"
+show_count = true
+show_sort = true
+card_aspect = "capsule"
+card_width = 224
+card_height = 336
+card_radius = 10
+gap = 16

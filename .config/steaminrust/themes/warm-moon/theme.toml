@@ -3,21 +3,21 @@ id = "warm-moon"
 name = "Warm Moon"
 version = "1.0.0"
 author = "MikeTeok"
-description = "Rosé Pine Moon palette matching the Warm Moon Hyprland desktop, with uniform 60% translucency via Hyprland window opacity."
+description = "Rosé Pine Moon palette matching the Warm Moon Hyprland desktop, with background-only translucency at 60% shell opacity."
 
 [theme]
 base = "NEVKO"
 dark = true
 
 # Warm Moon palette: base #232136, panel #2a273f, border #56526e, text #e0def4.
-# Palette surfaces are opaque so stacked Aurora panels stay the same colour;
-# uniform 60% translucency comes from the Hyprland window rule for SteamInRust.
-bg = "#232136"
-chrome = "#232136"
-surface = "#2a273f"
-surface_hover = "#3a3650"
-raised = "#2a273f"
-border = "#56526e"
+# Shell backgrounds stay translucent at 60%; the custom library layout uses
+# transparent panels so only the single outer background layer is visible.
+bg = "#23213699"
+chrome = "#23213699"
+surface = "#2a273fcc"
+surface_hover = "#3a3650dd"
+raised = "#2a273fdd"
+border = "#56526ecc"
 
 text = "#e0def4"
 text_dim = "#908caa"
