@@ -999,6 +999,9 @@ fn clipboard_button(cx: &Cx, scale: f32) -> Button {
         .font(nerd(glyph_sz))
         .line_height(1.0)
         .color(if hover_clip.get() { accent() } else { text() })
+        // The glyph's ink sits slightly right of its advance box; nudge it
+        // left so the pill's inner gaps are optically equal.
+        .translate(-scale.round(), 0.0)
     }),
   )
   .accessible_name("Clipboard history")
