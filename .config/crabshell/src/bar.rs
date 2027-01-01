@@ -441,7 +441,12 @@ pub fn bar(cx: &Cx, output: &Output) -> PanelWindow {
                       if f.active {
                         let center = f.geom.panel.x + f.geom.panel.width / 2.0;
                         let pill_center = f.geom.closed_x + f.geom.closed_w / 2.0;
-                        st = st.translate((center - pill_center) as f32, 0.0);
+                        // Split panels grow in width, so their center already
+                        // moves with the animation. Single-bar panels keep
+                        // their final width immediately, so follow the drawer
+                        // progress to slide the music pill to its new center.
+                        let slide = if f.geom.split { 1.0 } else { f.progress as f32 };
+                        st = st.translate(((center - pill_center) as f32) * slide, 0.0);
                       } else if music_hover.get() {
                         st = st
                           .background(accent().with_alpha(0.18))
