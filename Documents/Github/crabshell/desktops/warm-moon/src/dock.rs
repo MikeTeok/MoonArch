@@ -622,9 +622,9 @@ fn build_card(
   let btn_h = ((icon_f * 0.18) * gap_scale).round() as u32;
   let btn_radius = (icon_f * 0.32).round().max(6.0);
   let row_gap = m.gap;
-  let group_gap = (m.gap / 2).clamp(0, 16);
+  let group_gap = (m.gap * 2).clamp(4, 16);
   let sep_h = (icon_f * 0.77).round().max(12.0);
-  let side_icon = (icon_f * 0.55).round().max(14.0) as u32;
+  let side_icon = (icon_f * 0.78).round().max(16.0) as u32;
   let side_pad = ((icon_f * 0.22) * gap_scale).round() as u32;
   let side_radius = (m.radius * 0.7).max(6.0);
 
