@@ -128,9 +128,9 @@ fn main() {
     state::ipc(cx);
     lock::setup(cx);
     osd::setup(cx);
-    // Start recording clipboard history at shell startup so the history panel
-    // also has entries copied before it is opened.
-    cx.clipboard().history();
+    // Start recording clipboard history at shell startup, capped at 10
+    // entries, so the history panel has entries copied before it is opened.
+    clipboard::setup(cx);
 
     cx.per_output(move |cx, output| {
       vec![
