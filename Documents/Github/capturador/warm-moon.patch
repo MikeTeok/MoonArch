@@ -1,5 +1,5 @@
 diff --git a/README.es.md b/README.es.md
-index 0b412dd..59bf248 100644
+index 0b412dd..3015df1 100644
 --- a/README.es.md
 +++ b/README.es.md
 @@ -51,6 +51,10 @@
@@ -8,13 +8,13 @@ index 0b412dd..59bf248 100644
  
 +## Qué añade esta bifurcación
 +
-+- **Tema Warm Moon**: Ajustes → General → Tema añade **Warm Moon**, que lee la paleta viva y la opacidad de `~/.local/state/warm-moon/state.json` (`$XDG_STATE_HOME/warm-moon/state.json`). Los cambios de paleta hechos en Ajustes de Warm Moon llegan al panel, Ajustes, galería, indicador de sesión, aviso flotante y capturas fijadas mientras el tema está activo; las ventanas de Capturador siguen siendo opacas por diseño. El código estable guardado es `warm_moon`.
++- **El tema Sistema sigue a Warm Moon**: **Sistema** (predeterminado, código estable `system`) lee la paleta viva y la opacidad compartida de `~/.local/state/warm-moon/state.json` (`$XDG_STATE_HOME/warm-moon/state.json`), igual que Cajonera. Los cambios de paleta y opacidad hechos en Ajustes de Warm Moon llegan en caliente al panel, Ajustes, galería, indicador de sesión, aviso flotante y capturas fijadas sin reiniciar. La opacidad se aplica como transparencia de ventana (60 significa alfa 0.60); Claro y Oscuro siguen siendo alternativas opacas explícitas. Un `warm_moon` guardado de la versión anterior se carga como `system`. También se traducen al inglés textos fijos en español y los nombres de teclas de los atajos.
 +
  ## My PC, My Software
  
  <p align="center"><a href="https://mypcmysoftware.com/"><img src="docs/assets/mypc-suite.webp" width="100%" alt="My PC My Software: un ordenador antiguo escribe 4 8 15 16 23 42 en su pantalla"></a></p>
 diff --git a/README.md b/README.md
-index 3342403..5a7e9fb 100644
+index 3342403..08d8e1d 100644
 --- a/README.md
 +++ b/README.md
 @@ -51,6 +51,10 @@
@@ -23,36 +23,36 @@ index 3342403..5a7e9fb 100644
  
 +## What additional changes in this fork
 +
-+- **Warm Moon theme**: Settings → General → Theme adds **Warm Moon**, which reads the live palette and opacity from `~/.local/state/warm-moon/state.json` (`$XDG_STATE_HOME/warm-moon/state.json`). Palette changes made in Warm Moon Settings reach the panel, settings, gallery, session HUD, floating notice and pinned captures while the theme is active; Capturador windows stay opaque by design. The stable preference code is `warm_moon`.
++- **System theme follows Warm Moon**: **System** (the default, stable code `system`) reads the live palette and shared opacity from `~/.local/state/warm-moon/state.json` (`$XDG_STATE_HOME/warm-moon/state.json`), like Cajonera. Palette and opacity changes made in Warm Moon Settings reach the panel, Settings, gallery, session HUD, toast and pinned captures live without restarting. The opacity is applied as window transparency (60 means alpha 0.60); Light and Dark remain explicit opaque alternatives. Legacy saved `warm_moon` loads as `system`. Remaining hardcoded Spanish UI strings and shortcut key names are localized to English too.
 +
  ## My PC, My Software
  
  <p align="center"><a href="https://mypcmysoftware.com/en/"><img src="docs/assets/mypc-suite.webp" width="100%" alt="My PC My Software: a vintage computer typing 4 8 15 16 23 42 on its screen"></a></p>
 diff --git a/docs/ajustes.md b/docs/ajustes.md
-index b625108..d9e338c 100644
+index b625108..33b73aa 100644
 --- a/docs/ajustes.md
 +++ b/docs/ajustes.md
-@@ -67,10 +67,14 @@ bandeja del sistema y se reabre desde allí o con su atajo. Se guarda como
- `auto_hide_panel` y está apagado por defecto.
+@@ -68,9 +68,15 @@ bandeja del sistema y se reabre desde allí o con su atajo. Se guarda como
  
  ### Tema
--`system` (predeterminado), `light` o `dark`. Se guarda el código estable, no el
+ `system` (predeterminado), `light` o `dark`. Se guarda el código estable, no el
 -color resuelto: «sistema» se resuelve en cada arranque consultando el tema de
 -Windows, así que cambiar el tema del sistema se refleja sin tocar Capturador.
 -Un valor ya guardado no se migra. Revertir: elige «Sistema», «Claro» u «Oscuro».
-+`system` (predeterminado), `light`, `dark` o `warm_moon`. Se guarda el código
-+estable, no el color resuelto: «sistema» se resuelve en cada arranque
-+consultando el tema de Windows, así que cambiar el tema del sistema se refleja
-+sin tocar Capturador. **Warm Moon** lee la paleta viva y la opacidad de
-+`~/.local/state/warm-moon/state.json` (`$XDG_STATE_HOME/warm-moon/state.json`)
-+y se actualiza en caliente mientras ese tema está activo; sus ventanas siguen
-+siendo opacas por diseño. Un valor ya guardado no se migra. Revertir: elige
-+«Sistema», «Claro», «Oscuro» o «Warm Moon».
++color resuelto. En esta bifurcación **Sistema** sigue la paleta viva y la
++opacidad compartida de Warm Moon
++(`~/.local/state/warm-moon/state.json`, o `$XDG_STATE_HOME/warm-moon/state.json`):
++los cambios de color y opacidad hechos en Ajustes de Warm Moon se aplican en
++caliente a las ventanas de Capturador. La opacidad de Warm Moon (60 = alfa
++0.60) se aplica como transparencia real de las ventanas; las esquinas
++redondeadas quedan limpias. «Claro» y «Oscuro» son alternativas explícitas y
++opacas. Un valor `warm_moon` guardado por una versión anterior se carga como
++`system`.
  
  ### Sonido al capturar
  Interruptor **activado por defecto**. Reproduce un aviso sonoro breve solo
 diff --git a/src/gallery.rs b/src/gallery.rs
-index bfc044f..a6b4fd7 100644
+index bfc044f..8c35ee0 100644
 --- a/src/gallery.rs
 +++ b/src/gallery.rs
 @@ -90,6 +90,7 @@ pub struct Gallery {
@@ -114,8 +114,24 @@ index bfc044f..a6b4fd7 100644
      /// Idioma de los textos de la galería; español por defecto.
      pub fn set_language(&mut self, language: Language) {
          if self.language == language {
+@@ -215,12 +233,12 @@ mod tests {
+     use crate::gallery::test_support::items;
+ 
+     #[test]
+-    fn theme_defaults_to_dark_and_system_follows_the_os() {
++    fn theme_defaults_to_dark_and_system_follows_warm_moon() {
+         let mut gallery = Gallery::with_items(|_, _| {}, items());
+         assert!(gallery.is_dark(false));
+         gallery.set_theme(Theme::System);
+-        assert!(!gallery.is_dark(false));
+-        assert!(gallery.is_dark(true));
++        assert_eq!(gallery.is_dark(false), crate::warm_moon::is_dark());
++        assert_eq!(gallery.is_dark(true), crate::warm_moon::is_dark());
+         gallery.set_theme(Theme::Light);
+         assert!(!gallery.is_dark(true));
+         // La galería comparte la decisión única con el marco y el resto de vistas.
 diff --git a/src/gallery/thumbnails.rs b/src/gallery/thumbnails.rs
-index 50cd123..ae51e87 100644
+index 50cd123..d365d8f 100644
 --- a/src/gallery/thumbnails.rs
 +++ b/src/gallery/thumbnails.rs
 @@ -12,6 +12,7 @@ use std::{
@@ -130,7 +146,7 @@ index 50cd123..ae51e87 100644
      let mut changed = s.set_window_visible(tx.window_visible());
      let scale = s.thumbnail_scale;
      changed |= s.sync_thumbnails(scale);
-+    if s.theme == Theme::WarmMoon {
++    if s.theme == Theme::System {
 +        tx.wake_after(std::time::Duration::from_millis(500));
 +        let generation = crate::warm_moon::refresh();
 +        changed |= s.apply_theme_generation(generation);
@@ -139,7 +155,7 @@ index 50cd123..ae51e87 100644
  }
  
 diff --git a/src/gallery/view.rs b/src/gallery/view.rs
-index 79f10d1..358cc5a 100644
+index 79f10d1..66ab57f 100644
 --- a/src/gallery/view.rs
 +++ b/src/gallery/view.rs
 @@ -51,9 +51,9 @@ struct Look {
@@ -154,7 +170,48 @@ index 79f10d1..358cc5a 100644
              metrics: Metrics::new(1.0),
              hairline: hairline_points(scale),
          }
-@@ -186,8 +186,8 @@ fn meta_bucket(created: SystemTime, now: SystemTime) -> u64 {
+@@ -132,7 +132,7 @@ struct CardTexts {
+ impl CardTexts {
+     fn new(item: &Item, language: Language, now: SystemTime) -> Self {
+         let name = item_name(&item.path);
+-        let meta = meta_text_parts(item.created, item.dimensions, now);
++        let meta = meta_text_parts(item.created, item.dimensions, now, language);
+         Self {
+             path: item.path.clone(),
+             created: item.created,
+@@ -146,8 +146,14 @@ impl CardTexts {
+             thumb_label: i18n::trf(language, "gallery.thumb.label", &[("name", &name)]),
+             drag_label: i18n::trf(language, "gallery.drag.label", &[("name", &name)]),
+             drag_help: i18n::tr(language, "gallery.drag.help"),
+-            label_selected: format!("{name}. {meta}. Seleccionada"),
+-            label_unselected: format!("{name}. {meta}. No seleccionada"),
++            label_selected: format!(
++                "{name}. {meta}. {}",
++                i18n::tr(language, "gallery.card.selected")
++            ),
++            label_unselected: format!(
++                "{name}. {meta}. {}",
++                i18n::tr(language, "gallery.card.unselected")
++            ),
+             meta,
+             meta_bucket: meta_bucket(item.created, now),
+             name,
+@@ -169,9 +175,11 @@ impl CardTexts {
+             return;
+         }
+         self.meta_bucket = bucket;
+-        self.meta = meta_text_parts(self.created, self.dimensions, now);
+-        self.label_selected = format!("{}. {}. Seleccionada", self.name, self.meta);
+-        self.label_unselected = format!("{}. {}. No seleccionada", self.name, self.meta);
++        self.meta = meta_text_parts(self.created, self.dimensions, now, self.language);
++        let selected = i18n::tr(self.language, "gallery.card.selected");
++        let unselected = i18n::tr(self.language, "gallery.card.unselected");
++        self.label_selected = format!("{}. {}. {selected}", self.name, self.meta);
++        self.label_unselected = format!("{}. {}. {unselected}", self.name, self.meta);
+     }
+ }
+ 
+@@ -186,8 +194,8 @@ fn meta_bucket(created: SystemTime, now: SystemTime) -> u64 {
  
  /// Vista pura: no abre rutas, no prepara miniaturas ni emite acciones.
  pub fn view(s: &Gallery, cx: &mut Cx<Gallery>) -> El {
@@ -165,30 +222,606 @@ index 79f10d1..358cc5a 100644
      let p = look.palette;
      let m = look.metrics;
      let viewport = cx.window_size();
-diff --git a/src/i18n.rs b/src/i18n.rs
-index 2d0fcdb..ce858c0 100644
---- a/src/i18n.rs
-+++ b/src/i18n.rs
-@@ -977,6 +977,11 @@ pub const LABELS: &[Label] = &[
-         es: "Sistema",
-         en: "System",
-     },
-+    Label {
-+        key: "theme.warm_moon",
-+        es: "Warm Moon",
-+        en: "Warm Moon",
-+    },
-     Label {
-         key: "toast.capture.help",
-         es: "Clic derecho para seleccionar · Doble clic para abrir · Arrastra para exportar",
-@@ -1135,6 +1140,7 @@ pub fn theme_label(lang: Language, theme: Theme) -> &'static str {
-             Theme::System => "theme.system",
-             Theme::Light => "theme.light",
-             Theme::Dark => "theme.dark",
-+            Theme::WarmMoon => "theme.warm_moon",
-         },
+@@ -201,7 +209,7 @@ pub fn view(s: &Gallery, cx: &mut Cx<Gallery>) -> El {
+     cx.tab_into_view();
+ 
+     let body = if s.items.is_empty() {
+-        render_empty(look)
++        render_empty(look, s.language)
+     } else {
+         render_grid(s, look, cols, now)
+     };
+@@ -210,7 +218,7 @@ pub fn view(s: &Gallery, cx: &mut Cx<Gallery>) -> El {
+         .key("capturador-gallery")
+         .w_full()
+         .h_full()
+-        .fill(p.window_opaque)
++        .fill(rune::Color::TRANSPARENT)
+         .on_escape(|s: &mut Gallery, tx| {
+             if s.selected_ids().is_empty() {
+                 tx.close_window();
+@@ -226,7 +234,7 @@ pub fn view(s: &Gallery, cx: &mut Cx<Gallery>) -> El {
+                 .padding(m.px(CARD_PAD))
+                 .gap(m.px(SECTION_GAP))
+                 .radius(m.radius_lg())
+-                .fill(p.window_opaque)
++                .fill(p.window_fill)
+                 .border(look.hairline, p.border)
+                 .child(render_header(s, look, selection.count))
+                 .child(render_toolbar(s, look, selection))
+@@ -239,14 +247,28 @@ fn render_header(s: &Gallery, look: Look, selected: usize) -> El {
+     let m = look.metrics;
+     let total = s.items.len();
+     let captures = if total == 1 {
+-        "1 captura".to_string()
++        i18n::tr(s.language, "gallery.count.one").to_string()
+     } else {
+-        format!("{total} capturas")
++        i18n::trf(
++            s.language,
++            "gallery.count.other",
++            &[("count", &total.to_string())],
++        )
+     };
+     let counter = if selected == 1 {
+-        format!("{captures} · 1 seleccionada")
++        format!(
++            "{captures} · {}",
++            i18n::tr(s.language, "gallery.selected.one")
++        )
+     } else if selected > 1 {
+-        format!("{captures} · {selected} seleccionadas")
++        format!(
++            "{captures} · {}",
++            i18n::trf(
++                s.language,
++                "gallery.selected.other",
++                &[("count", &selected.to_string())],
++            )
++        )
+     } else {
+         captures
+     };
+@@ -259,7 +281,11 @@ fn render_header(s: &Gallery, look: Look, selected: usize) -> El {
+         .gap(m.px(8.0))
+         .window_drag()
+         .child(icon(&icons::GRID, m.px(16.0)).color(p.text_secondary))
+-        .child(text("Galería").font(font(TYPE_TITLE, 600.0)).color(p.text))
++        .child(
++            text(i18n::tr(s.language, "gallery.title"))
++                .font(font(TYPE_TITLE, 600.0))
++                .color(p.text),
++        )
+         .child(
+             text(counter)
+                 .font(font(11.5, 500.0))
+@@ -451,9 +477,10 @@ fn icon_button(
+     }))
+ }
+ 
+-fn render_empty(look: Look) -> El {
++fn render_empty(look: Look, language: Language) -> El {
+     let p = look.palette;
+     let m = look.metrics;
++    let title = i18n::tr(language, "gallery.empty.title");
+     el().key("gallery-empty")
+         .w_full()
+         .grow(1.0)
+@@ -462,19 +489,15 @@ fn render_empty(look: Look) -> El {
+         .fill(p.surface)
+         .border(look.hairline, p.border)
+         .role("status")
+-        .label("Sin capturas en el lote")
++        .label(title)
+         .child(
+             col()
+                 .center()
+                 .gap(m.px(6.0))
+                 .child(icon(&icons::CAMERA, m.px(26.0)).color(p.text_tertiary))
++                .child(text(title).font(font(13.0, 600.0)).color(p.text))
+                 .child(
+-                    text("Sin capturas en el lote")
+-                        .font(font(13.0, 600.0))
+-                        .color(p.text),
+-                )
+-                .child(
+-                    text("Haz una captura y aparecerá aquí, lista para copiar o guardar.")
++                    text(i18n::tr(language, "gallery.empty.hint"))
+                         .font(font(11.5, 400.0))
+                         .color(p.text_secondary),
+                 ),
+@@ -613,7 +636,7 @@ fn render_thumb(s: &Gallery, id: u64, texts: &CardTexts, look: Look) -> El {
+         );
+         if thumbnail.image.error().is_some() {
+             art = art.child(
+-                text("No disponible")
++                text(i18n::tr(texts.language, "gallery.unavailable"))
+                     .font(font(TYPE_META, 400.0))
+                     .color(p.text_tertiary),
+             );
+@@ -773,14 +796,19 @@ fn item_name(path: &Path) -> String {
      )
  }
+ 
+-fn meta_text(item: &Item, now: SystemTime) -> String {
+-    meta_text_parts(item.created, item.dimensions, now)
++fn meta_text(item: &Item, now: SystemTime, language: Language) -> String {
++    meta_text_parts(item.created, item.dimensions, now, language)
+ }
+ 
+-fn meta_text_parts(created: SystemTime, dimensions: (u32, u32), now: SystemTime) -> String {
++fn meta_text_parts(
++    created: SystemTime,
++    dimensions: (u32, u32),
++    now: SystemTime,
++    language: Language,
++) -> String {
+     let mut parts = Vec::new();
+     if created != std::time::UNIX_EPOCH {
+-        parts.push(relative_label(created, now));
++        parts.push(relative_label(created, now, language));
+     }
+     if dimensions.0 > 0 && dimensions.1 > 0 {
+         parts.push(format!("{}×{}", dimensions.0, dimensions.1));
+@@ -792,19 +820,32 @@ fn meta_text_parts(created: SystemTime, dimensions: (u32, u32), now: SystemTime)
+     }
+ }
+ 
+-fn relative_label(created: SystemTime, now: SystemTime) -> String {
++fn relative_label(created: SystemTime, now: SystemTime, language: Language) -> String {
+     let seconds = now
+         .duration_since(created)
+         .map(|delta| delta.as_secs())
+         .unwrap_or(0);
++    let count = |value: u64| value.to_string();
+     if seconds < 60 {
+-        "ahora".into()
++        i18n::tr(language, "gallery.relative.now").to_string()
+     } else if seconds < 3_600 {
+-        format!("hace {} min", seconds / 60)
++        i18n::trf(
++            language,
++            "gallery.relative.minutes",
++            &[("count", &count(seconds / 60))],
++        )
+     } else if seconds < 86_400 {
+-        format!("hace {} h", seconds / 3_600)
++        i18n::trf(
++            language,
++            "gallery.relative.hours",
++            &[("count", &count(seconds / 3_600))],
++        )
+     } else {
+-        format!("hace {} d", seconds / 86_400)
++        i18n::trf(
++            language,
++            "gallery.relative.days",
++            &[("count", &count(seconds / 86_400))],
++        )
+     }
+ }
+ 
+@@ -824,14 +865,19 @@ mod tests {
+     fn relative_meta_text_uses_fresh_dates_and_dimensions() {
+         let now = UNIX_EPOCH + Duration::from_secs(100_000);
+         let item = Item::with_metadata(1, "a.png", now - Duration::from_secs(30), (800, 600));
+-        assert_eq!(meta_text(&item, now), "ahora · 800×600");
++        assert_eq!(meta_text(&item, now, Language::Es), "ahora · 800×600");
+         let item = Item::with_metadata(2, "b.png", now - Duration::from_secs(120), (0, 0));
+-        assert_eq!(meta_text(&item, now), "hace 2 min");
++        assert_eq!(meta_text(&item, now, Language::Es), "hace 2 min");
+         assert_eq!(
+-            meta_text(&Item::new(3, "c.png"), now),
++            meta_text(&Item::new(3, "c.png"), now, Language::Es),
+             "PNG",
+             "sin metadatos el pie no queda vacío"
+         );
++        assert_eq!(
++            meta_text(&item, now, Language::En),
++            "2 min ago",
++            "el pie relativo se traduce al inglés"
++        );
+     }
+ 
+     #[test]
+diff --git a/src/gallery/window.rs b/src/gallery/window.rs
+index 1256c8d..6efbbbf 100644
+--- a/src/gallery/window.rs
++++ b/src/gallery/window.rs
+@@ -31,14 +31,15 @@ pub const WINDOW_MIN_SIZE: (f32, f32) = WINDOW_SIZE;
+ /// Columnas de tarjeta que muestra el tamaño inicial; el ancho se deriva de ellas.
+ const WINDOW_COLUMNS: usize = 3;
+ 
+-/// Opciones portables de la ventana de la galería (WIN-01): opaca, sin marco,
+-/// siempre encima y oculta al nacer. `ui.rs` la crea con estas opciones, fija
+-/// el cliente exacto a [`WINDOW_SIZE`] y recorta su silueta a la curva de la
+-/// tarjeta (`platform::round_window`).
++/// Opciones portables de la ventana de la galería: transparente para que la
++/// tarjeta use el alfa de Warm Moon, sin marco, siempre encima y oculta al
++/// nacer. `ui.rs` la crea con estas opciones, fija el cliente exacto a
++/// [`WINDOW_SIZE`] y recorta su silueta a la curva de la tarjeta
++/// (`platform::round_window`).
+ pub fn window_options() -> WindowOptions {
+     let mut options = WindowOptions::default();
+     options.borderless = true;
+-    options.transparent = false;
++    options.transparent = true;
+     options.always_on_top = true;
+     options.resizable = false;
+     options.visible = false;
+diff --git a/src/hotkeys.rs b/src/hotkeys.rs
+index e780c44..e8a1681 100644
+--- a/src/hotkeys.rs
++++ b/src/hotkeys.rs
+@@ -74,8 +74,8 @@ pub use model::{
+ };
+ #[allow(unused_imports)]
+ pub use parse::{
+-    canonical_chord, is_local_save, is_valid, parse, translate_chord, translate_part,
+-    validate_global,
++    canonical_chord, display_chord, display_part, is_local_save, is_valid, parse, translate_chord,
++    translate_part, validate_global,
+ };
+ #[allow(unused_imports)]
+ pub use plan::{
+diff --git a/src/hotkeys/parse.rs b/src/hotkeys/parse.rs
+index 35eb590..9396913 100644
+--- a/src/hotkeys/parse.rs
++++ b/src/hotkeys/parse.rs
+@@ -43,6 +43,50 @@ pub fn translate_part(part: &str) -> String {
+     }
+ }
+ 
++/// Nombre visible de una parte de atajo en el idioma de la interfaz.
++///
++/// Acepta los tokens guardados en español o inglés (`Impr Pant`, `Mayús`,
++/// `print`, `shift`) y los devuelve con el nombre de tecla localizado.
++pub fn display_part(part: &str, spanish: bool) -> String {
++    let canonical = translate_part(part);
++    match canonical.as_str() {
++        "ctrl" => "Ctrl".into(),
++        "alt" => "Alt".into(),
++        "shift" => if spanish { "Mayús" } else { "Shift" }.into(),
++        "super" => "Windows".into(),
++        "printscreen" => if spanish { "Impr Pant" } else { "Print Screen" }.into(),
++        "escape" => "Esc".into(),
++        "enter" => if spanish { "Intro" } else { "Enter" }.into(),
++        "backspace" => if spanish { "Retroceso" } else { "Backspace" }.into(),
++        "delete" => if spanish { "Supr" } else { "Delete" }.into(),
++        "insert" => "Insert".into(),
++        "home" => if spanish { "Inicio" } else { "Home" }.into(),
++        "end" => if spanish { "Fin" } else { "End" }.into(),
++        "pageup" => if spanish { "Re Pág" } else { "Page Up" }.into(),
++        "pagedown" => if spanish { "Av Pág" } else { "Page Down" }.into(),
++        "up" => if spanish { "Arriba" } else { "Up" }.into(),
++        "down" => if spanish { "Abajo" } else { "Down" }.into(),
++        "left" => if spanish { "Izquierda" } else { "Left" }.into(),
++        "right" => if spanish { "Derecha" } else { "Right" }.into(),
++        "space" => if spanish { "Espacio" } else { "Space" }.into(),
++        "capslock" => if spanish { "Bloq Mayús" } else { "Caps Lock" }.into(),
++        "numlock" => if spanish { "Bloq Num" } else { "Num Lock" }.into(),
++        "scrolllock" => if spanish { "Bloq Despl" } else { "Scroll Lock" }.into(),
++        "pause" => if spanish { "Pausa" } else { "Pause" }.into(),
++        "menu" => if spanish { "Menú" } else { "Menu" }.into(),
++        other => other.to_uppercase(),
++    }
++}
++
++/// Cadena completa de atajo con los nombres visibles en el idioma pedido.
++pub fn display_chord(chord: &str, spanish: bool) -> String {
++    chord
++        .split('+')
++        .map(|part| display_part(part, spanish))
++        .collect::<Vec<_>>()
++        .join("+")
++}
++
+ /// Traduce una cadena completa conservando el separador `+`.
+ pub fn translate_chord(chord: &str) -> String {
+     chord
+@@ -200,6 +244,20 @@ mod tests {
+     use super::*;
+     use crate::hotkeys::{Modifier, ShortcutSpecError, registration_spec_for};
+ 
++    #[test]
++    fn display_names_are_localized_for_spanish_and_english() {
++        assert_eq!(
++            display_chord("Ctrl+Mayús+Impr Pant", true),
++            "Ctrl+Mayús+Impr Pant"
++        );
++        assert_eq!(
++            display_chord("Ctrl+Mayús+Impr Pant", false),
++            "Ctrl+Shift+Print Screen"
++        );
++        assert_eq!(display_part("Impr Pant", false), "Print Screen");
++        assert_eq!(display_chord("alt+f10", false), "Alt+F10");
++    }
++
+     // 2
+     #[test]
+     fn spanish_and_english_tokens_translate() {
+diff --git a/src/i18n.rs b/src/i18n.rs
+index 2d0fcdb..1bfada8 100644
+--- a/src/i18n.rs
++++ b/src/i18n.rs
+@@ -262,6 +262,16 @@ pub const LABELS: &[Label] = &[
+         es: "Error inesperado: {detail}",
+         en: "Unexpected error: {detail}",
+     },
++    Label {
++        key: "gallery.card.selected",
++        es: "Seleccionada",
++        en: "Selected",
++    },
++    Label {
++        key: "gallery.card.unselected",
++        es: "No seleccionada",
++        en: "Not selected",
++    },
+     Label {
+         key: "gallery.check.deselect",
+         es: "Quitar esta captura de la selección",
+@@ -282,6 +292,16 @@ pub const LABELS: &[Label] = &[
+         es: "Cerrar galería (Esc)",
+         en: "Close gallery (Esc)",
+     },
++    Label {
++        key: "gallery.count.one",
++        es: "1 captura",
++        en: "1 capture",
++    },
++    Label {
++        key: "gallery.count.other",
++        es: "{count} capturas",
++        en: "{count} captures",
++    },
+     Label {
+         key: "gallery.drag.help",
+         es: "Exportar como copia a otra aplicación",
+@@ -292,6 +312,16 @@ pub const LABELS: &[Label] = &[
+         es: "Exportar {name} como copia",
+         en: "Export {name} as a copy",
+     },
++    Label {
++        key: "gallery.empty.hint",
++        es: "Haz una captura y aparecerá aquí, lista para copiar o guardar.",
++        en: "Take a capture and it will appear here, ready to copy or save.",
++    },
++    Label {
++        key: "gallery.empty.title",
++        es: "Sin capturas en el lote",
++        en: "No captures in the batch",
++    },
+     Label {
+         key: "gallery.hint",
+         es: "Clic abre · der. marca · Supr quita",
+@@ -302,11 +332,46 @@ pub const LABELS: &[Label] = &[
+         es: "Abrir la galería del lote",
+         en: "Open the batch gallery",
+     },
++    Label {
++        key: "gallery.relative.days",
++        es: "hace {count} d",
++        en: "{count} d ago",
++    },
++    Label {
++        key: "gallery.relative.hours",
++        es: "hace {count} h",
++        en: "{count} h ago",
++    },
++    Label {
++        key: "gallery.relative.minutes",
++        es: "hace {count} min",
++        en: "{count} min ago",
++    },
++    Label {
++        key: "gallery.relative.now",
++        es: "ahora",
++        en: "now",
++    },
++    Label {
++        key: "gallery.selected.one",
++        es: "1 seleccionada",
++        en: "1 selected",
++    },
++    Label {
++        key: "gallery.selected.other",
++        es: "{count} seleccionadas",
++        en: "{count} selected",
++    },
+     Label {
+         key: "gallery.thumb.label",
+         es: "Miniatura PNG de {name}",
+         en: "PNG thumbnail of {name}",
+     },
++    Label {
++        key: "gallery.title",
++        es: "Galería",
++        en: "Gallery",
++    },
+     Label {
+         key: "gallery.toolbar.clear_selection",
+         es: "Limpiar selección (Esc)",
+@@ -367,6 +432,11 @@ pub const LABELS: &[Label] = &[
+         es: "Mostrar en carpeta",
+         en: "Show in folder",
+     },
++    Label {
++        key: "gallery.unavailable",
++        es: "No disponible",
++        en: "Unavailable",
++    },
+     Label {
+         key: "history.description",
+         es: "Solo copias gestionadas por Capturador. La vista previa no borra nada; la confirmación borra únicamente sus candidatas.",
+@@ -437,6 +507,11 @@ pub const LABELS: &[Label] = &[
+         es: "Lote reordenado. Usa Recopiar para publicar el nuevo orden.",
+         en: "Batch reordered. Use Recopy to publish the new order.",
+     },
++    Label {
++        key: "message.capture_cancelled",
++        es: "Captura cancelada. Lote y portapapeles intactos.",
++        en: "Capture cancelled. Batch and clipboard untouched.",
++    },
+     Label {
+         key: "message.capture_desktop",
+         es: "Capturando el escritorio virtual…",
+@@ -462,6 +537,11 @@ pub const LABELS: &[Label] = &[
+         es: "Capturando la pantalla principal…",
+         en: "Capturing the main screen…",
+     },
++    Label {
++        key: "message.capture_recovered",
++        es: "Se liberó la captura {generation} que no terminó; reintentando.",
++        en: "Released capture {generation} that did not finish; retrying.",
++    },
+     Label {
+         key: "message.capture_region",
+         es: "Selecciona un área (Esc para cancelar)",
+@@ -482,6 +562,11 @@ pub const LABELS: &[Label] = &[
+         es: "No se pudo combinar: {error}",
+         en: "Could not combine: {error}",
+     },
++    Label {
++        key: "message.combine_need_two",
++        es: "hacen falta al menos 2 capturas",
++        en: "at least 2 captures are required",
++    },
+     Label {
+         key: "message.combined",
+         es: "{count} capturas combinadas en una sola.",
+@@ -522,6 +607,11 @@ pub const LABELS: &[Label] = &[
+         es: "Borrando las copias confirmadas…",
+         en: "Deleting the confirmed copies…",
+     },
++    Label {
++        key: "message.history_error",
++        es: "Historial: {error}",
++        en: "History: {error}",
++    },
+     Label {
+         key: "message.history_execute_failed",
+         es: "No se pudo ejecutar la limpieza: {error}",
+@@ -602,6 +692,11 @@ pub const LABELS: &[Label] = &[
+         es: "Copias en el historial: {count} · {size}",
+         en: "History copies: {count} · {size}",
+     },
++    Label {
++        key: "message.no_captures",
++        es: "No hay capturas para guardar.",
++        en: "No captures to save.",
++    },
+     Label {
+         key: "message.open_failed",
+         es: "No se pudo abrir la captura: {error}",
+@@ -627,11 +722,31 @@ pub const LABELS: &[Label] = &[
+         es: "No se pudo iniciar la copia de rutas: {error}",
+         en: "Could not start copying the paths: {error}",
+     },
++    Label {
++        key: "message.pin_closed",
++        es: "Captura desfijada.",
++        en: "Capture unpinned.",
++    },
++    Label {
++        key: "message.pin_failed",
++        es: "No se pudo fijar la captura: {error}",
++        en: "Could not pin the capture: {error}",
++    },
++    Label {
++        key: "message.pin_opened",
++        es: "Captura fijada en pantalla.",
++        en: "Capture pinned on screen.",
++    },
+     Label {
+         key: "message.printscreen_unknown",
+         es: "Sin consultar",
+         en: "Not checked",
+     },
++    Label {
++        key: "message.save_cancelled",
++        es: "Guardado cancelado.",
++        en: "Save cancelled.",
++    },
+     Label {
+         key: "message.save_dialog_unavailable",
+         es: "Diálogo no disponible: {error}",
+@@ -647,6 +762,16 @@ pub const LABELS: &[Label] = &[
+         es: "No se pudo iniciar el guardado: {error}",
+         en: "Could not start saving: {error}",
+     },
++    Label {
++        key: "message.saved_batch",
++        es: "Guardados {count} PNG en {target}",
++        en: "Saved {count} PNGs to {target}",
++    },
++    Label {
++        key: "message.saved_one",
++        es: "Guardada: {path}",
++        en: "Saved: {path}",
++    },
+     Label {
+         key: "message.selector_failed",
+         es: "El selector falló de forma inesperada; el panel se ha restaurado.",
+@@ -677,6 +802,36 @@ pub const LABELS: &[Label] = &[
+         es: "No se pudo mostrar la captura en su carpeta: el archivo ya no existe.",
+         en: "Could not show the capture in its folder: the file no longer exists.",
+     },
++    Label {
++        key: "message.startup_disabled",
++        es: "Inicio al iniciar sesión desactivado.",
++        en: "Launch at login disabled.",
++    },
++    Label {
++        key: "message.startup_disabled_windows",
++        es: "Inicio con Windows desactivado para este usuario.",
++        en: "Launch on Windows disabled for this user.",
++    },
++    Label {
++        key: "message.startup_enabled",
++        es: "Inicio al iniciar sesión activado (autostart XDG).",
++        en: "Launch at login enabled (XDG autostart).",
++    },
++    Label {
++        key: "message.startup_enabled_windows",
++        es: "Inicio con Windows activado para este usuario (HKCU\\...\\Run).",
++        en: "Launch on Windows enabled for this user (HKCU\\...\\Run).",
++    },
++    Label {
++        key: "message.startup_failed",
++        es: "No se pudo cambiar el inicio al iniciar sesión: {error}",
++        en: "Could not change launch at login: {error}",
++    },
++    Label {
++        key: "message.startup_failed_windows",
++        es: "No se pudo cambiar el inicio con Windows: {error}",
++        en: "Could not change launch on Windows: {error}",
++    },
+     Label {
+         key: "mode.desktop",
+         es: "Escritorio",
+@@ -902,6 +1057,21 @@ pub const LABELS: &[Label] = &[
+         es: "Desfijar",
+         en: "Unpin",
+     },
++    Label {
++        key: "save.filter.png",
++        es: "Imagen PNG",
++        en: "PNG image",
++    },
++    Label {
++        key: "save.title.batch",
++        es: "Elegir destino del lote",
++        en: "Choose batch destination",
++    },
++    Label {
++        key: "save.title.single",
++        es: "Guardar captura PNG",
++        en: "Save capture PNG",
++    },
+     Label {
+         key: "session.active",
+         es: "Sesión de capturas activa",
 diff --git a/src/main.rs b/src/main.rs
 index 01c23ab..67843d4 100644
 --- a/src/main.rs
@@ -203,7 +836,7 @@ index 01c23ab..67843d4 100644
  #[cfg(all(test, any(windows, target_os = "linux")))]
  mod perf_bench;
 diff --git a/src/panel_theme.rs b/src/panel_theme.rs
-index 0257d27..1c592c3 100644
+index 0257d27..a786da2 100644
 --- a/src/panel_theme.rs
 +++ b/src/panel_theme.rs
 @@ -62,7 +62,7 @@ fn srgb_channel(v: u8) -> f32 {
@@ -215,29 +848,86 @@ index 0257d27..1c592c3 100644
      Color {
          r: srgb_channel(r),
          g: srgb_channel(g),
-@@ -195,6 +195,21 @@ pub fn palette(dark: bool) -> Palette {
+@@ -102,10 +102,15 @@ pub struct Palette {
+     /// Ya no rellena la ventana: se conserva para las capas que atenúan su
+     /// contenido y para documentar el tinte original.
+     pub window_tint: Color,
+-    /// Fondo de ventana **recto y opaco**, igual a la superficie de la tarjeta:
+-    /// `window_tint` compuesto sobre el `bg` del tema (oscuro ≈ #111318, claro
+-    /// ≈ #FCFBF8). Raíz y tarjeta comparten este token para no dejar costura.
++    /// Fondo de ventana opaco de referencia: `window_tint` compuesto sobre el
++    /// `bg` del tema (oscuro ≈ #111318, claro ≈ #FCFBF8). Se usa para
++    /// contraste y capas que deben quedar sólidas.
+     pub window_opaque: Color,
++    /// Relleno real de la superficie de ventana/tarjeta. En los temas claros y
++    /// oscuros es opaco; en Sistema (Warm Moon) lleva el alfa de la opacidad
++    /// compartida de Warm Moon para que la ventana transparente deje ver el
++    /// escritorio.
++    pub window_fill: Color,
+     /// Superficie elevada opaca (tarjetas internas, campos, barras).
+     pub surface: Color,
+     /// Superficie opaca de tarjeta dentro de la ventana: un punto por encima
+@@ -162,7 +167,7 @@ impl Palette {
+     pub fn look(&self) -> rune_settings::Look {
+         rune_settings::Look {
+             family: rune::Family::Sans,
+-            background: self.window_opaque,
++            background: self.window_fill,
+             surface: self.card_fill,
+             text: self.text,
+             muted: self.text_secondary,
+@@ -195,6 +200,20 @@ pub fn palette(dark: bool) -> Palette {
      }
  }
  
 +/// Paleta que corresponde al tema elegido en Preferencias.
 +///
-+/// `System` sigue el valor del sistema que ya resolvió Rune; `WarmMoon` usa la
-+/// instantánea viva de [`crate::warm_moon`] (actualizada por el anfitrión al
-+/// leer el estado de Warm Moon). El resto de temas conserva las paletas
-+/// propias de Capturador.
-+pub fn palette_for(theme: crate::preferences::Theme, system_dark: bool) -> Palette {
++/// `System` usa la instantánea viva de [`crate::warm_moon`] (actualizada por el
++/// anfitrión al leer el estado de Warm Moon); los temas explícitos conservan
++/// las paletas propias de Capturador. `system_dark` se mantiene en la firma
++/// como contrato compartido con las vistas y ya no decide el tema Sistema.
++pub fn palette_for(theme: crate::preferences::Theme, _system_dark: bool) -> Palette {
 +    match theme {
 +        crate::preferences::Theme::Dark => palette(true),
 +        crate::preferences::Theme::Light => palette(false),
-+        crate::preferences::Theme::System => palette(system_dark),
-+        crate::preferences::Theme::WarmMoon => crate::warm_moon::current_palette(),
++        crate::preferences::Theme::System => crate::warm_moon::current_palette(),
 +    }
 +}
 +
  /// Paleta oscura por defecto: casi negro azulado translúcido, superficies
  /// elevadas, acento rojo y colores semánticos suaves.
  fn dark_palette() -> Palette {
-@@ -779,4 +794,28 @@ mod tests {
+@@ -202,11 +221,13 @@ fn dark_palette() -> Palette {
+     let surface = rgb8(30, 34, 44);
+     let text = rgb8(236, 238, 244);
+     let accent = rgb8(255, 104, 104);
++    let window_opaque = over(window_tint, rgb8(17, 19, 24));
+     Palette {
+         dark: true,
+         window_tint,
+         // `bg` del tema oscuro (#111318); el tinte es casi el mismo color.
+-        window_opaque: over(window_tint, rgb8(17, 19, 24)),
++        window_opaque,
++        window_fill: window_opaque,
+         surface,
+         card_fill: rgb8(36, 40, 50),
+         surface_hover: rgb8(39, 44, 56),
+@@ -239,11 +260,13 @@ fn light_palette() -> Palette {
+     let surface = rgb8(247, 246, 242);
+     let text = rgb8(26, 27, 32);
+     let accent = rgb8(190, 32, 53);
++    let window_opaque = over(window_tint, rgb8(252, 251, 248));
+     Palette {
+         dark: false,
+         window_tint,
+         // `bg` del tema claro (#FCFBF8), idéntico al RGB del tinte.
+-        window_opaque: over(window_tint, rgb8(252, 251, 248)),
++        window_opaque,
++        window_fill: window_opaque,
+         surface,
+         card_fill: rgb8(250, 249, 245),
+         surface_hover: rgb8(239, 238, 234),
+@@ -779,4 +802,20 @@ mod tests {
          assert_ne!(dark.window_opaque, light.window_opaque);
          assert_ne!(dark.text, light.text);
      }
@@ -250,24 +940,16 @@ index 0257d27..1c592c3 100644
 +            assert_eq!(palette_for(Theme::Light, system_dark), palette(false));
 +            assert_eq!(
 +                palette_for(Theme::System, system_dark),
-+                palette(system_dark)
++                crate::warm_moon::current_palette()
 +            );
 +        }
-+        let warm = palette_for(Theme::WarmMoon, false);
-+        assert_ne!(
-+            warm,
-+            palette(true),
-+            "Warm Moon no reutiliza la paleta oscura"
-+        );
-+        assert_ne!(
-+            warm,
-+            palette(false),
-+            "Warm Moon no reutiliza la paleta clara"
-+        );
++        let warm = palette_for(Theme::System, false);
++        assert_ne!(warm, palette(true), "Sistema no reutiliza la paleta oscura");
++        assert_ne!(warm, palette(false), "Sistema no reutiliza la paleta clara");
 +    }
  }
 diff --git a/src/panel_view.rs b/src/panel_view.rs
-index 410def9..91ba834 100644
+index 410def9..4fcf8c3 100644
 --- a/src/panel_view.rs
 +++ b/src/panel_view.rs
 @@ -46,7 +46,7 @@
@@ -289,6 +971,102 @@ index 410def9..91ba834 100644
      let metrics = Metrics::new(1.0);
      let lang = s.preferences.language;
      let idle = !s.busy;
+@@ -280,7 +279,7 @@ fn panel(s: &State, cx: &mut Cx<State>, notice: Option<PrintScreenNotice>) -> El
+         .padding(metrics.px(CARD_PAD))
+         .gap(metrics.px(7.0))
+         .radius(metrics.radius_lg())
+-        .fill(palette.window_opaque)
++        .fill(palette.window_fill)
+         .border(metrics.px(1.0), palette.border)
+         .child(header);
+ 
+@@ -630,7 +629,7 @@ fn panel(s: &State, cx: &mut Cx<State>, notice: Option<PrintScreenNotice>) -> El
+         .key("panel-root")
+         .w_full()
+         .h_full()
+-        .fill(palette.window_opaque)
++        .fill(rune::Color::TRANSPARENT)
+         .window_drag()
+         // Observador pasivo (no consume el clic ni cambia hover, foco ni
+         // arrastre): un clic primario arma el teclado del panel, que hasta
+diff --git a/src/panel_view/tests.rs b/src/panel_view/tests.rs
+index b4204da..08e8cdb 100644
+--- a/src/panel_view/tests.rs
++++ b/src/panel_view/tests.rs
+@@ -125,23 +125,32 @@ fn light_and_dark_panel_paint_differently() {
+     }
+ }
+ 
+-/// Sistema sigue al valor que ya resolvió Rune (incluido `--theme`) para el
+-/// contenido del panel, igual que el tema explícito correspondiente.
++/// Sistema sigue la paleta viva de Warm Moon y no el valor del SO, mientras
++/// que Claro y Oscuro mantienen sus paletas propias.
+ #[test]
+-fn system_theme_paints_like_the_matching_explicit_theme() {
++fn system_theme_follows_warm_moon_not_the_os_value() {
+     use crate::preferences::Theme;
++    let warm_false = fills_of(Theme::System, false);
++    let warm_true = fills_of(Theme::System, true);
++    assert_eq!(warm_false, warm_true, "Sistema no debe mirar el SO");
+     for system_dark in [false, true] {
+-        let explicit = if system_dark {
+-            Theme::Dark
+-        } else {
+-            Theme::Light
+-        };
+-        assert_eq!(
++        assert_ne!(
++            fills_of(Theme::System, system_dark),
++            fills_of(Theme::Light, system_dark)
++        );
++        assert_ne!(
+             fills_of(Theme::System, system_dark),
+-            fills_of(explicit, system_dark),
+-            "Sistema no usa la paleta de {explicit:?} con system_dark={system_dark}"
++            fills_of(Theme::Dark, system_dark)
+         );
+     }
++    assert_eq!(
++        warm_false
++            .iter()
++            .find(|(path, _)| path.ends_with("panel-card"))
++            .map(|(_, fill)| *fill),
++        Some(crate::warm_moon::current_palette().window_fill),
++        "la tarjeta debe pintar el relleno vivo de Warm Moon"
++    );
+ }
+ 
+ #[test]
+@@ -296,8 +305,14 @@ fn client_equals_surface_at_every_scale() {
+             card.rect
+         );
+         assert_eq!(
+-            card.fill, root.fill,
+-            "costura de color entre raíz y tarjeta a escala {scale}"
++            root.fill,
++            rune::Color::TRANSPARENT,
++            "la raíz deja ver la tarjeta y el escritorio a escala {scale}"
++        );
++        assert_eq!(
++            card.fill,
++            crate::warm_moon::current_palette().window_fill,
++            "la tarjeta pinta el relleno vivo de Warm Moon a escala {scale}"
+         );
+         assert!(
+             (card.radius - 12.0).abs() < 0.01,
+diff --git a/src/panel_view/widgets.rs b/src/panel_view/widgets.rs
+index 57221dd..431c017 100644
+--- a/src/panel_view/widgets.rs
++++ b/src/panel_view/widgets.rs
+@@ -36,7 +36,7 @@ pub(super) fn icon_button(
+         .fill(if active {
+             palette.surface_active
+         } else if caption.is_empty() {
+-            palette.window_opaque
++            rune::Color::TRANSPARENT
+         } else {
+             palette.surface
+         })
 diff --git a/src/pin.rs b/src/pin.rs
 index bcf5128..24e4613 100644
 --- a/src/pin.rs
@@ -462,92 +1240,49 @@ index 1e690a4..094ddab 100644
          // para que un archivo guardado por Notepad cargue como válido. El BOM
          // nunca se reemite: la siguiente escritura sale sin él.
 diff --git a/src/preferences/model.rs b/src/preferences/model.rs
-index 72c444a..d7a1e02 100644
+index 72c444a..b02ec82 100644
 --- a/src/preferences/model.rs
 +++ b/src/preferences/model.rs
-@@ -94,7 +94,7 @@ impl Language {
-     }
+@@ -95,10 +95,11 @@ impl Language {
  }
  
--/// Tema visual. Códigos estables en disco: `system` / `light` / `dark`.
-+/// Tema visual. Códigos estables en disco: `system` / `light` / `dark` / `warm_moon`.
- /// El valor por defecto es `system`: seguir el tema de Windows.
+ /// Tema visual. Códigos estables en disco: `system` / `light` / `dark`.
+-/// El valor por defecto es `system`: seguir el tema de Windows.
++/// El valor por defecto es `system`: sigue la paleta viva de Warm Moon.
  #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
  pub enum Theme {
-@@ -105,11 +105,13 @@ pub enum Theme {
-     Light,
-     /// Tema oscuro.
-     Dark,
-+    /// Paleta viva sincronizada con Warm Moon (Crabshell).
-+    WarmMoon,
- }
- 
- impl Theme {
-     /// Todos los temas soportados.
--    pub const ALL: [Self; 3] = [Self::System, Self::Light, Self::Dark];
-+    pub const ALL: [Self; 4] = [Self::System, Self::Light, Self::Dark, Self::WarmMoon];
- 
-     /// Código estable en disco.
-     pub fn as_str(self) -> &'static str {
-@@ -117,6 +119,7 @@ impl Theme {
-             Self::System => "system",
-             Self::Light => "light",
-             Self::Dark => "dark",
-+            Self::WarmMoon => "warm_moon",
-         }
+-    /// Seguir el tema del sistema. Valor por defecto.
++    /// Seguir el tema del sistema (en este fork, la paleta viva de Warm Moon).
++    /// Valor por defecto.
+     #[default]
+     System,
+     /// Tema claro.
+@@ -121,11 +122,15 @@ impl Theme {
      }
  
-@@ -126,6 +129,7 @@ impl Theme {
+     /// Interpreta el código estable; no aplica alias ni cambia mayúsculas.
++    ///
++    /// `warm_moon` se acepta como alias heredado de la primera integración: se
++    /// carga como `system`, que ya sigue la paleta viva de Warm Moon.
+     pub fn from_code(code: &str) -> Option<Self> {
+         match code {
              "system" => Some(Self::System),
              "light" => Some(Self::Light),
              "dark" => Some(Self::Dark),
-+            "warm_moon" => Some(Self::WarmMoon),
++            "warm_moon" => Some(Self::System),
              _ => None,
          }
      }
-@@ -477,7 +481,11 @@ mod tests {
-         assert_eq!(preferences.theme.as_str(), "system");
-         assert_eq!(Theme::Light.as_str(), "light");
-         assert_eq!(Theme::Dark.as_str(), "dark");
--        assert_eq!(Theme::ALL, [Theme::System, Theme::Light, Theme::Dark]);
-+        assert_eq!(Theme::WarmMoon.as_str(), "warm_moon");
-+        assert_eq!(
-+            Theme::ALL,
-+            [Theme::System, Theme::Light, Theme::Dark, Theme::WarmMoon]
-+        );
-         assert_eq!(preferences.hotkeys.capture, "Impr Pant");
-         assert_eq!(preferences.hotkeys.capture_fallback, "Ctrl+Alt+C");
-         assert_eq!(
-@@ -513,6 +521,8 @@ mod tests {
+@@ -513,6 +518,7 @@ mod tests {
          assert_eq!(Theme::from_code("system"), Some(Theme::System));
          assert_eq!(Theme::from_code("light"), Some(Theme::Light));
          assert_eq!(Theme::from_code("dark"), Some(Theme::Dark));
-+        assert_eq!(Theme::from_code("warm_moon"), Some(Theme::WarmMoon));
-+        assert_eq!(Theme::from_code("warm-moon"), None);
++        assert_eq!(Theme::from_code("warm_moon"), Some(Theme::System));
          assert_eq!(Theme::from_code("claro"), None);
      }
  
-diff --git a/src/preferences/schema.rs b/src/preferences/schema.rs
-index 7867ec4..54a9255 100644
---- a/src/preferences/schema.rs
-+++ b/src/preferences/schema.rs
-@@ -326,12 +326,12 @@ fn extract_known_with_defaults(
-         None => defaults.theme,
-         Some(Json::String(code)) => Theme::from_code(code).ok_or_else(|| {
-             Problem::Corrupt(format!(
--                "`theme` inválido {code:?}; esperado `system`, `light` o `dark`"
-+                "`theme` inválido {code:?}; esperado `system`, `light`, `dark` o `warm_moon`"
-             ))
-         })?,
-         Some(_) => {
-             return Err(Problem::Corrupt(
--                "`theme` debe ser `system`, `light` o `dark`".into(),
-+                "`theme` debe ser `system`, `light`, `dark` o `warm_moon`".into(),
-             ));
-         }
-     };
 diff --git a/src/settings/state.rs b/src/settings/state.rs
-index 6102456..3abbf0a 100644
+index 6102456..b99b471 100644
 --- a/src/settings/state.rs
 +++ b/src/settings/state.rs
 @@ -354,6 +354,8 @@ pub struct Settings {
@@ -583,25 +1318,60 @@ index 6102456..3abbf0a 100644
      /// Última copia confirmada por el anfitrión.
      pub fn confirmed(&self) -> &Preferences {
          &self.confirmed
+@@ -511,10 +523,12 @@ mod tests {
+         assert!(settings.pending().is_none());
+         assert!(settings.capturing().is_none());
+         assert!(settings.conflicts().is_empty());
+-        assert!(
+-            !settings.is_dark(false) && settings.is_dark(true),
+-            "system sigue al sistema inyectado"
++        assert_eq!(
++            settings.is_dark(false),
++            crate::warm_moon::is_dark(),
++            "system sigue la paleta viva de Warm Moon"
+         );
++        assert_eq!(settings.is_dark(true), crate::warm_moon::is_dark());
+         assert!(settings.preferences().history_retention.is_disabled());
+         assert!(!settings.preferences().auto_hide_panel);
+         assert!(settings.preferences().capture_sound);
 diff --git a/src/settings/view.rs b/src/settings/view.rs
-index b6bab0c..34f6781 100644
+index b6bab0c..e7a8fa3 100644
 --- a/src/settings/view.rs
 +++ b/src/settings/view.rs
-@@ -24,6 +24,7 @@ pub fn theme_is_dark(theme: Theme, system_dark: bool) -> bool {
+@@ -18,12 +18,14 @@ pub fn alternate_shortcut_advice() -> &'static str {
+     crate::printscreen::fallback_advice()
+ }
+ 
+-/// `dark` del tema pedido, con `system` resolviéndose contra el sistema.
+-pub fn theme_is_dark(theme: Theme, system_dark: bool) -> bool {
++/// `dark` del tema pedido. En este fork `system` sigue la paleta viva de
++/// Warm Moon (su base decide si es clara u oscura); `system_dark` se conserva
++/// en la firma como contrato de las vistas de Rune pero ya no decide el tema.
++pub fn theme_is_dark(theme: Theme, _system_dark: bool) -> bool {
+     match theme {
          Theme::Dark => true,
          Theme::Light => false,
-         Theme::System => system_dark,
-+        Theme::WarmMoon => crate::warm_moon::is_dark(),
+-        Theme::System => system_dark,
++        Theme::System => crate::warm_moon::is_dark(),
      }
  }
  
-@@ -57,6 +58,15 @@ pub fn theme_scheme(theme: Theme) -> rune::ColorScheme {
+@@ -49,14 +51,20 @@ impl ThemeDecision {
+ 
+ /// Esquema nativo del tema pedido.
+ ///
+-/// `System` se deja en `System` a propósito: Windows sigue entonces sus
+-/// propios cambios en vivo. Claro/Oscuro fuerzan el marco para que no se
+-/// quede con el del sistema.
++/// `System` sigue la paleta viva de Warm Moon, así que fuerza el marco al
++/// mismo lado que el contenido en lugar de dejarlo al SO. Claro/Oscuro
++/// mantienen sus esquemas explícitos.
+ pub fn theme_scheme(theme: Theme) -> rune::ColorScheme {
+     match theme {
          Theme::Dark => rune::ColorScheme::Dark,
          Theme::Light => rune::ColorScheme::Light,
-         Theme::System => rune::ColorScheme::System,
-+        // Warm Moon no sigue al SO: el marco toma el mismo lado que la paleta
-+        // viva para que contenido y barra de título no discrepen.
-+        Theme::WarmMoon => {
+-        Theme::System => rune::ColorScheme::System,
++        Theme::System => {
 +            if crate::warm_moon::is_dark() {
 +                rune::ColorScheme::Dark
 +            } else {
@@ -611,14 +1381,14 @@ index b6bab0c..34f6781 100644
      }
  }
  
-@@ -133,6 +143,17 @@ fn scene_light(s: &mut Settings) {
+@@ -133,6 +141,17 @@ fn scene_light(s: &mut Settings) {
      s.status.hotkey_status = "Registro aceptado por Windows: 4/4 atajos.".into();
  }
  
 +/// Poll de Ajustes: con el tema Warm Moon activo relee su paleta viva para
 +/// repintar la ventana aunque el panel esté oculto en la bandeja.
 +fn settings_poll(s: &mut Settings, _seconds: f64, tx: &mut Tx) -> bool {
-+    if s.preferences().theme != Theme::WarmMoon {
++    if s.preferences().theme != Theme::System {
 +        return false;
 +    }
 +    tx.wake_after(std::time::Duration::from_millis(500));
@@ -629,7 +1399,7 @@ index b6bab0c..34f6781 100644
  /// Especificación de la ventana de Ajustes.
  ///
  /// La vista es la declarativa de crate::settings_view (SET-01); el estado sigue
-@@ -151,6 +172,7 @@ pub fn spec() -> AppSpec<Settings> {
+@@ -151,6 +170,7 @@ pub fn spec() -> AppSpec<Settings> {
              ("claro", scene_light),
          ],
          on_key: Some(window_key),
@@ -637,8 +1407,51 @@ index b6bab0c..34f6781 100644
          ..AppSpec::new(
              "Ajustes de Capturador",
              (800.0, 640.0),
+@@ -197,24 +217,35 @@ mod tests {
+     use rune::{Env, Mods, Runtime};
+ 
+     #[test]
+-    fn theme_resolution_honours_preference_then_system() {
++    fn theme_resolution_honours_preference_then_warm_moon() {
+         assert!(theme_is_dark(Theme::Dark, false));
+         assert!(theme_is_dark(Theme::Dark, true));
+         assert!(!theme_is_dark(Theme::Light, true));
+         assert!(!theme_is_dark(Theme::Light, false));
+-        assert!(theme_is_dark(Theme::System, true));
+-        assert!(!theme_is_dark(Theme::System, false));
++        assert_eq!(
++            theme_is_dark(Theme::System, true),
++            crate::warm_moon::is_dark()
++        );
++        assert_eq!(
++            theme_is_dark(Theme::System, false),
++            crate::warm_moon::is_dark()
++        );
+     }
+ 
+     #[test]
+-    fn system_theme_resolves_only_from_the_injected_value() {
++    fn system_theme_follows_warm_moon_and_pins_the_frame() {
++        let expected_scheme = if crate::warm_moon::is_dark() {
++            rune::ColorScheme::Dark
++        } else {
++            rune::ColorScheme::Light
++        };
+         for system_dark in [false, true] {
+             let decision = resolve_theme(Theme::System, system_dark);
+-            assert_eq!(decision.dark(), system_dark);
++            assert_eq!(decision.dark(), crate::warm_moon::is_dark());
+             assert_eq!(
+                 decision.scheme(),
+-                rune::ColorScheme::System,
+-                "Sistema deja el marco al SO para que siga sus cambios"
++                expected_scheme,
++                "Sistema fuerza el marco al lado de la paleta viva"
+             );
+         }
+     }
 diff --git a/src/settings_texts.rs b/src/settings_texts.rs
-index 03f8eca..b350dbd 100644
+index 03f8eca..0821960 100644
 --- a/src/settings_texts.rs
 +++ b/src/settings_texts.rs
 @@ -197,10 +197,10 @@ pub const TEXTS: &[SettingText] = &[
@@ -649,10 +1462,10 @@ index 03f8eca..b350dbd 100644
 -        hint_en: "System, light or dark.",
 -        detail_es: "Sistema por defecto: sigue el tema de Windows. Se guarda el código estable (system, light o dark) y se resuelve al aplicar; un valor guardado no se migra.",
 -        detail_en: "System by default: follows the Windows theme. The stable code is stored (system, light or dark) and resolved when applied; a saved value is not migrated.",
-+        hint_es: "Sistema, claro, oscuro o Warm Moon.",
-+        hint_en: "System, light, dark or Warm Moon.",
-+        detail_es: "Sistema por defecto: sigue el tema de Windows. Se guarda el código estable (system, light, dark o warm_moon) y se resuelve al aplicar; un valor guardado no se migra.",
-+        detail_en: "System by default: follows the Windows theme. The stable code is stored (system, light, dark or warm_moon) and resolved when applied; a saved value is not migrated.",
++        hint_es: "Sigue a Warm Moon; claro u oscuro.",
++        hint_en: "Follows Warm Moon; light or dark.",
++        detail_es: "Sistema por defecto: sigue la paleta viva de Warm Moon (incluida su transparencia) y se actualiza al cambiarla. Se guarda el código estable (system, light o dark); warm_moon heredado se carga como system.",
++        detail_en: "System by default: follows the live Warm Moon palette (including its transparency) and updates when it changes. The stable code is stored (system, light or dark); legacy warm_moon loads as system.",
      },
      SettingText {
          key: "settings.capture.fallback_custom",
@@ -671,8 +1484,39 @@ index 70c9e1c..f8fdea3 100644
      let state = SettingsViewState::new(s.section())
          .with_language(lang_from(s.preferences().language))
          .with_open_choice(s.open_choice());
+diff --git a/src/settings_view/api.rs b/src/settings_view/api.rs
+index a7007c7..e5e21f1 100644
+--- a/src/settings_view/api.rs
++++ b/src/settings_view/api.rs
+@@ -150,7 +150,7 @@ impl SettingsView {
+         let mut root = el()
+             .w_full()
+             .h_full()
+-            .fill(palette.surface)
++            .fill(palette.window_fill)
+             .motion(motion::SNAP)
+             .child(
+                 row()
+diff --git a/src/settings_view/control.rs b/src/settings_view/control.rs
+index f407549..52c3eab 100644
+--- a/src/settings_view/control.rs
++++ b/src/settings_view/control.rs
+@@ -276,11 +276,12 @@ pub(super) fn keycaps(value: &str, lang: Lang) -> Vec<String> {
+     if value.is_empty() {
+         return vec![settings_texts::label("settings.status.hotkey_unassigned", lang).to_string()];
+     }
++    let spanish = lang == Lang::Es;
+     value
+         .split('+')
+         .map(str::trim)
+         .filter(|part| !part.is_empty())
+-        .map(str::to_owned)
++        .map(|part| crate::hotkeys::display_part(part, spanish))
+         .collect()
+ }
+ 
 diff --git a/src/settings_view/look.rs b/src/settings_view/look.rs
-index 9540de6..81ab1d8 100644
+index 9540de6..ec150b4 100644
 --- a/src/settings_view/look.rs
 +++ b/src/settings_view/look.rs
 @@ -69,8 +69,13 @@ impl Look {
@@ -705,82 +1549,93 @@ index 9540de6..81ab1d8 100644
              metrics: Metrics::new(scale),
              hairline: hairline_points(scale),
          }
-diff --git a/src/settings_view/popup.rs b/src/settings_view/popup.rs
-index e29a9b9..57dcc8a 100644
---- a/src/settings_view/popup.rs
-+++ b/src/settings_view/popup.rs
-@@ -235,13 +235,18 @@ mod tests {
-             en.iter()
-                 .map(|item| item.label.as_str())
-                 .collect::<Vec<_>>(),
--            vec!["Dark", "Light", "System"]
-+            vec!["Dark", "Light", "System", "Warm Moon"]
-         );
+@@ -107,8 +117,9 @@ pub(super) fn card_fill(palette: Palette) -> Color {
+ /// Usa la misma superficie que el contenido y se separa con el hilo vertical:
+ /// un lateral más claro que `surface` en tema oscuro dejaría la píldora de
+ /// foco sin margen para llegar a 3:1 y a la vez mantener el texto a 4.5:1.
+-pub(super) fn sidebar_fill(palette: Palette) -> Color {
+-    palette.surface
++pub(super) fn sidebar_fill(_palette: Palette) -> Color {
++    // La raíz ya pinta `window_fill`; el lateral no apila otro alfa encima.
++    Color::TRANSPARENT
+ }
+ 
+ /// Fondo de la fila enfocada: la misma píldora suave de acento que la fila
+@@ -185,7 +196,7 @@ mod tests {
+     /// y pinta `focus_fill` en la propia fila.
+     #[test]
+     fn keyboard_focus_paints_a_rounded_fill_and_no_ring() {
+-        let focus_fill = panel_theme::palette(true).focus_fill;
++        let focus_fill = crate::warm_moon::current_palette().focus_fill;
+         for key in [
+             nav_key(Section::General),
+             row_key(Section::General, "idioma"),
+@@ -391,38 +402,23 @@ mod tests {
      }
  
      #[test]
-     fn the_open_choice_marks_the_persisted_value() {
--        for (theme, index) in [(Theme::Dark, 0usize), (Theme::Light, 1), (Theme::System, 2)] {
-+        for (theme, index) in [
-+            (Theme::Dark, 0usize),
-+            (Theme::Light, 1),
-+            (Theme::System, 2),
-+            (Theme::WarmMoon, 3),
-+        ] {
-             let prefs = Preferences {
-                 theme,
-                 ..Preferences::default()
-@@ -287,7 +292,7 @@ mod tests {
-                         && element.text.as_deref() == chosen_row.label.as_deref()
-                 })
-                 .unwrap_or_else(|| panic!("sin texto en la opción {index}"));
--            let other = (index + 1) % 3;
-+            let other = (index + 1) % 4;
-             let other_row = element(&elements, &choice_item_key(&anchor, other));
-             let other_label = elements
-                 .iter()
-@@ -388,7 +393,9 @@ mod tests {
-         for (key, expected) in [
-             (Key::Down, 1usize),
-             (Key::Down, 2),
-+            (Key::Down, 3),
-             (Key::Down, 0),
-+            (Key::Up, 3),
-             (Key::Up, 2),
-         ] {
-             runtime.key(KeyEvent {
-diff --git a/src/settings_view/texts.rs b/src/settings_view/texts.rs
-index 348aee9..d1d5ac9 100644
---- a/src/settings_view/texts.rs
-+++ b/src/settings_view/texts.rs
-@@ -142,19 +142,24 @@ pub(super) fn language_choice(language: Language) -> (Vec<ChoiceItem>, usize) {
- }
+-    fn system_theme_paints_from_the_injected_os_value() {
++    fn system_theme_follows_warm_moon_independently_of_os_value() {
++        let reference = fills_of(settings_with(true, Theme::System), false);
+         for system_dark in [false, true] {
+-            let explicit = fills_of(
+-                settings_with(
+-                    true,
+-                    if system_dark {
+-                        Theme::Dark
+-                    } else {
+-                        Theme::Light
+-                    },
+-                ),
+-                system_dark,
+-            );
+             let system = fills_of(settings_with(true, Theme::System), system_dark);
+             assert_eq!(
+-                system, explicit,
+-                "Sistema con system_dark={system_dark} no usa la paleta del tema correspondiente"
++                system, reference,
++                "Sistema no debe cambiar con system_dark={system_dark}"
+             );
+-            let opposite = fills_of(
+-                settings_with(
+-                    true,
+-                    if system_dark {
+-                        Theme::Light
+-                    } else {
+-                        Theme::Dark
+-                    },
+-                ),
+-                !system_dark,
++            assert_ne!(
++                system,
++                fills_of(settings_with(true, Theme::Light), system_dark),
++                "Sistema no reutiliza la paleta clara"
+             );
+             assert_ne!(
+-                system, opposite,
+-                "las dos paletas deben distinguirse con system_dark={system_dark}"
++                system,
++                fills_of(settings_with(true, Theme::Dark), system_dark),
++                "Sistema no reutiliza la paleta oscura"
+             );
+         }
+     }
+diff --git a/src/settings_view/printscreen.rs b/src/settings_view/printscreen.rs
+index 48f9e08..b41ceec 100644
+--- a/src/settings_view/printscreen.rs
++++ b/src/settings_view/printscreen.rs
+@@ -226,7 +226,10 @@ pub(super) fn printscreen_card(s: &Settings, state: &SettingsViewState) -> Card
+                 IconRef::Info,
+                 "Atajo ocupado",
+             )
+-            .static_value(s.preferences().hotkeys.capture.clone()),
++            .static_value(crate::hotkeys::display_chord(
++                &s.preferences().hotkeys.capture,
++                state.lang == crate::settings_texts::Lang::Es,
++            )),
+         );
+     }
  
- pub(super) fn theme_choice(theme: Theme, lang: Lang) -> (Vec<ChoiceItem>, usize) {
--    let (dark, light, system) = match lang {
--        Lang::Es => ("Oscuro", "Claro", "Sistema"),
--        Lang::En => ("Dark", "Light", "System"),
-+    let (dark, light, system, warm_moon) = match lang {
-+        Lang::Es => ("Oscuro", "Claro", "Sistema", "Warm Moon"),
-+        Lang::En => ("Dark", "Light", "System", "Warm Moon"),
-     };
-     let items = choices(vec![
-         (dark.to_string(), SettingsAction::SetTheme(Theme::Dark)),
-         (light.to_string(), SettingsAction::SetTheme(Theme::Light)),
-         (system.to_string(), SettingsAction::SetTheme(Theme::System)),
-+        (
-+            warm_moon.to_string(),
-+            SettingsAction::SetTheme(Theme::WarmMoon),
-+        ),
-     ]);
-     let selected = match theme {
-         Theme::Dark => 0,
-         Theme::Light => 1,
-         Theme::System => 2,
-+        Theme::WarmMoon => 3,
-     };
-     (items, selected)
- }
 diff --git a/src/toast.rs b/src/toast.rs
 index 00e6ea1..d3d1a56 100644
 --- a/src/toast.rs
@@ -849,7 +1704,7 @@ index 4725848..4d4469b 100644
      /// Worker de captura que posee `busy` ahora mismo; `None` cuando `busy` es
      /// de otra operación (guardado, portapapeles, historial…). Sirve para no
 diff --git a/src/ui/batch_actions.rs b/src/ui/batch_actions.rs
-index 5d47046..99d4c32 100644
+index 5d47046..c0b2039 100644
 --- a/src/ui/batch_actions.rs
 +++ b/src/ui/batch_actions.rs
 @@ -105,7 +105,11 @@ impl State {
@@ -865,11 +1720,37 @@ index 5d47046..99d4c32 100644
          }
          // La fijada sustituye a la previsualización flotante: al pulsar fijar
          // no debe quedar la misma captura dos veces en pantalla.
+@@ -203,10 +207,11 @@ impl State {
+             self.batch.selected_paths(&ids)
+         };
+         if paths.len() < 2 {
++            let error = crate::i18n::tr(self.preferences.language, "message.combine_need_two");
+             self.message = crate::i18n::trf(
+                 self.preferences.language,
+                 "message.combine_failed",
+-                &[("error", "hacen falta al menos 2 capturas")],
++                &[("error", error)],
+             );
+             return;
+         }
 diff --git a/src/ui/capture_flow.rs b/src/ui/capture_flow.rs
-index acc3e20..b055513 100644
+index acc3e20..7db7977 100644
 --- a/src/ui/capture_flow.rs
 +++ b/src/ui/capture_flow.rs
-@@ -270,6 +270,7 @@ impl State {
+@@ -162,7 +162,11 @@ impl State {
+             self.apply_panel(crate::panel_state::Event::CaptureFinished);
+         }
+         let generation = ended.map_or(0, |run| run.generation);
+-        self.message = format!("Se liberó la captura {generation} que no terminó; reintentando.");
++        self.message = crate::i18n::trf(
++            self.preferences.language,
++            "message.capture_recovered",
++            &[("generation", &generation.to_string())],
++        );
+         eprintln!("capturador: captura {generation} colgada liberada al pulsar de nuevo");
+     }
+     /// Pide el sonido de obturador solo cuando la captura terminó con imagen
+@@ -270,6 +274,7 @@ impl State {
          .into();
          crate::platform::capture::keep_hdr_original(self.preferences.keep_hdr_original);
          let store = self.store.clone();
@@ -877,7 +1758,7 @@ index acc3e20..b055513 100644
          let restore_after_capture = visibility.clone();
          let restore_on_panic = visibility.clone();
          let worker = thread::Builder::new()
-@@ -283,7 +284,7 @@ impl State {
+@@ -283,7 +288,7 @@ impl State {
                      // captura no puede verlas y no hace falta otra espera.
                      #[cfg(target_os = "linux")]
                      let result = if mode == CaptureMode::Region {
@@ -886,29 +1767,35 @@ index acc3e20..b055513 100644
                      } else {
                          capture(mode)
                      };
+@@ -356,8 +361,11 @@ impl State {
+                                 s.publish(expected_sequence);
+                             }
+                             Ok(None) => {
+-                                s.message =
+-                                    "Captura cancelada. Lote y portapapeles intactos.".into()
++                                s.message = crate::i18n::tr(
++                                    s.preferences.language,
++                                    "message.capture_cancelled",
++                                )
++                                .into()
+                             }
+                             Err(e) => {
+                                 s.message = crate::i18n::trf(
 diff --git a/src/ui/demo.rs b/src/ui/demo.rs
-index d7c62e0..33a05ee 100644
+index d7c62e0..4e105d1 100644
 --- a/src/ui/demo.rs
 +++ b/src/ui/demo.rs
-@@ -109,6 +109,7 @@ impl DemoChoice {
-                     Theme::Dark => 0,
-                     Theme::Light => 1,
-                     Theme::System => 2,
-+                    Theme::WarmMoon => 3,
-                 },
-             ),
-             Self::Idioma => (
-@@ -243,11 +244,31 @@ fn panel_setup(s: &mut State, waker: rune::Waker) {
+@@ -243,11 +243,31 @@ fn panel_setup(s: &mut State, waker: rune::Waker) {
      s.sync_thumbs();
  }
  
 +/// Cada cuánto se consulta el estado de Warm Moon mientras su tema está activo.
 +const WARM_MOON_POLL: std::time::Duration = std::time::Duration::from_millis(500);
 +
-+/// Poll del panel: con el tema Warm Moon activo relee su paleta viva y avisa a
++/// Poll del panel: con el tema Sistema activo (Warm Moon) relee su paleta viva y avisa a
 +/// todas las ventanas para que se repinten con los colores nuevos.
 +fn panel_poll(s: &mut State, _seconds: f64, tx: &mut Tx) -> bool {
-+    if s.preferences.theme != Theme::WarmMoon {
++    if s.preferences.theme != Theme::System {
 +        return false;
 +    }
 +    tx.wake_after(WARM_MOON_POLL);
@@ -945,8 +1832,70 @@ index d34ad0e..47f6fb5 100644
              state.set_items(items) || appearance
          });
      }
+diff --git a/src/ui/history_panel.rs b/src/ui/history_panel.rs
+index 38ed210..67aea7e 100644
+--- a/src/ui/history_panel.rs
++++ b/src/ui/history_panel.rs
+@@ -155,7 +155,13 @@ impl State {
+                 }
+                 self.history_preview = None;
+             }
+-            Err(error) => self.history_notice = format!("Historial: {error}"),
++            Err(error) => {
++                self.history_notice = crate::i18n::trf(
++                    self.preferences.language,
++                    "message.history_error",
++                    &[("error", &error.to_string())],
++                )
++            }
+         }
+         true
+     }
+@@ -192,7 +198,11 @@ impl State {
+             }
+             Err(error) => {
+                 self.history_preview = None;
+-                self.history_notice = format!("Historial: {error}");
++                self.history_notice = crate::i18n::trf(
++                    self.preferences.language,
++                    "message.history_error",
++                    &[("error", &error.to_string())],
++                );
+             }
+         }
+         true
+@@ -329,7 +339,13 @@ impl State {
+                                     s.publish(crate::clipboard::sequence());
+                                 }
+                             }
+-                            Err(error) => s.history_notice = format!("Historial: {error}"),
++                            Err(error) => {
++                                s.history_notice = crate::i18n::trf(
++                                    s.preferences.language,
++                                    "message.history_error",
++                                    &[("error", &error.to_string())],
++                                )
++                            }
+                         }
+                         s.sync_settings_status();
+                     });
+@@ -502,7 +518,13 @@ impl State {
+                                 s.history_entries = entries;
+                                 s.history_selected.clear();
+                             }
+-                            Err(error) => s.history_notice = format!("Historial: {error}"),
++                            Err(error) => {
++                                s.history_notice = crate::i18n::trf(
++                                    s.preferences.language,
++                                    "message.history_error",
++                                    &[("error", &error.to_string())],
++                                )
++                            }
+                         }
+                         s.sync_settings_status();
+                     });
 diff --git a/src/ui/run.rs b/src/ui/run.rs
-index 240fdc9..95c8fc3 100644
+index 240fdc9..3e5d4d8 100644
 --- a/src/ui/run.rs
 +++ b/src/ui/run.rs
 @@ -28,6 +28,9 @@ pub fn run() {
@@ -959,7 +1908,43 @@ index 240fdc9..95c8fc3 100644
      // Icono de marca de las ventanas (título, barra de tareas y Alt+Tab). Rune
      // no carga el icono del ejecutable por sí solo: se le pasa el PNG oficial
      // embebido (256×256, lienzo cuadrado y vecino más próximo).
-@@ -243,6 +246,7 @@ pub fn run() {
+@@ -184,15 +187,28 @@ pub fn run() {
+                     ui.update(move |s, tx| s.apply_pin_action(path, command, tx));
+                     return;
+                 }
+-                let text = match &event {
+-                    pin_runtime::PinEvent::Failed { error, .. } => {
+-                        format!("No se pudo fijar la captura: {error}")
+-                    }
+-                    pin_runtime::PinEvent::Opened { .. } => "Captura fijada en pantalla.".into(),
+-                    pin_runtime::PinEvent::Closed { .. } => "Captura desfijada.".into(),
++                let failure = match &event {
++                    pin_runtime::PinEvent::Failed { error, .. } => Some(error.clone()),
++                    _ => None,
++                };
++                let kind = match &event {
++                    pin_runtime::PinEvent::Failed { .. } => 0,
++                    pin_runtime::PinEvent::Opened { .. } => 1,
++                    pin_runtime::PinEvent::Closed { .. } => 2,
+                     pin_runtime::PinEvent::Action { .. } => return,
+                 };
+-                ui.update(move |s, _| s.message = text);
++                ui.update(move |s, _| {
++                    let lang = s.preferences.language;
++                    s.message = match kind {
++                        0 => crate::i18n::trf(
++                            lang,
++                            "message.pin_failed",
++                            &[("error", failure.as_deref().unwrap_or(""))],
++                        ),
++                        1 => crate::i18n::tr(lang, "message.pin_opened").to_string(),
++                        _ => crate::i18n::tr(lang, "message.pin_closed").to_string(),
++                    };
++                });
+             })
+         });
+ 
+@@ -243,6 +259,7 @@ pub fn run() {
                  pins: Some(pins),
                  tray: None,
                  preferences: loaded,
@@ -967,6 +1952,86 @@ index 240fdc9..95c8fc3 100644
                  prefs_path: preferences_path,
                  live_hotkeys,
                  shared_preferences: Some(shared_for_state),
+@@ -358,6 +375,7 @@ pub fn run() {
+                     {
+                         let mut options = WindowOptions::default();
+                         options.visible = false;
++                        options.transparent = true;
+                         options.min_size = Some((640.0, 480.0));
+                         options
+                     }
+diff --git a/src/ui/save.rs b/src/ui/save.rs
+index 0c4fcda..17fdf1a 100644
+--- a/src/ui/save.rs
++++ b/src/ui/save.rs
+@@ -14,7 +14,7 @@ impl State {
+             return;
+         }
+         if self.batch.count() == 0 {
+-            self.message = crate::hotkeys::NO_CAPTURES_NOTICE.into();
++            self.message = crate::i18n::tr(self.preferences.language, "message.no_captures").into();
+             return;
+         }
+         let paths = self.batch.paths();
+@@ -68,17 +68,18 @@ impl State {
+         let Some(op) = self.begin_op() else {
+             return;
+         };
++        let language = self.preferences.language;
+         let single = Self::save_dialog_is_file(paths.len());
+         let options = FileDialogOptions {
+             title: if single {
+-                "Guardar captura PNG".into()
++                crate::i18n::tr(language, "save.title.single").into()
+             } else {
+-                "Elegir destino del lote".into()
++                crate::i18n::tr(language, "save.title.batch").into()
+             },
+             file_name: if single { suggested_name } else { None },
+             ..FileDialogOptions::default()
+         }
+-        .filter("Imagen PNG", &["png"])
++        .filter(crate::i18n::tr(language, "save.filter.png"), &["png"])
+         .add_to_recent(false);
+         let answer = move |s: &mut Self, reply: rune::FileDialogResult, _: &mut Tx| match reply {
+             Ok(Some(target)) => {
+@@ -90,11 +91,23 @@ impl State {
+                             // Se suelta al final del worker, también en error o pánico.
+                             let _busy = op;
+                             let result = if single {
+-                                batch::save_one(&paths[0], &target)
+-                                    .map(|p| format!("Guardada: {}", p.display()))
++                                batch::save_one(&paths[0], &target).map(|p| {
++                                    crate::i18n::trf(
++                                        language,
++                                        "message.saved_one",
++                                        &[("path", &p.display().to_string())],
++                                    )
++                                })
+                             } else {
+                                 batch::save_many(&paths, &target).map(|saved| {
+-                                    format!("Guardados {} PNG en {}", saved.len(), target.display())
++                                    crate::i18n::trf(
++                                        language,
++                                        "message.saved_batch",
++                                        &[
++                                            ("count", &saved.len().to_string()),
++                                            ("target", &target.display().to_string()),
++                                        ],
++                                    )
+                                 })
+                             };
+                             handle.update(move |s, _| {
+@@ -119,7 +132,8 @@ impl State {
+             }
+             Ok(None) => {
+                 s.finish_op(op);
+-                s.message = "Guardado cancelado.".into();
++                s.message =
++                    crate::i18n::tr(s.preferences.language, "message.save_cancelled").into();
+             }
+             Err(e) => {
+                 s.finish_op(op);
 diff --git a/src/ui/scroll.rs b/src/ui/scroll.rs
 index be24f69..ed81b84 100644
 --- a/src/ui/scroll.rs
@@ -1097,7 +2162,7 @@ index be24f69..ed81b84 100644
              let mut rt =
                  rune::Runtime::new(state, overlay_view, (320., 200.), rune::Env::new(false, 1.));
 diff --git a/src/ui/session.rs b/src/ui/session.rs
-index f2a9da0..73d1be9 100644
+index f2a9da0..02728a6 100644
 --- a/src/ui/session.rs
 +++ b/src/ui/session.rs
 @@ -32,10 +32,25 @@ fn scheme_needs_update(scheme: rune::ColorScheme) -> bool {
@@ -1230,7 +2295,27 @@ index f2a9da0..73d1be9 100644
      }
      /// Muestra la tarjeta de sesión solo con sesión activa y fuera de una
      /// captura; durante la captura la oculta para no tapar la selección.
-@@ -361,9 +408,7 @@ impl State {
+@@ -285,11 +332,15 @@ impl State {
+     /// Atajo que se anuncia junto al indicador de sesión: con la sesión activa
+     /// es el de finalizarla (el que ya no alterna es el de inicio/captura).
+     pub fn session_shortcut_label(&self) -> String {
+-        if self.batch.in_session() {
+-            self.preferences.hotkeys.session_finish.clone()
++        let raw = if self.batch.in_session() {
++            &self.preferences.hotkeys.session_finish
+         } else {
+-            self.preferences.hotkeys.session_toggle.clone()
+-        }
++            &self.preferences.hotkeys.session_toggle
++        };
++        crate::hotkeys::display_chord(
++            raw,
++            matches!(self.preferences.language, crate::preferences::Language::Es),
++        )
+     }
+     /// Interruptor explícito de sesión (bandeja y botón del panel): inicia la
+     /// sesión o la finaliza. El atajo global de sesión ya no pasa por aquí:
+@@ -361,9 +412,7 @@ impl State {
  }
  
  pub fn hud(s: &Hud, cx: &mut Cx<Hud>) -> El {
@@ -1241,8 +2326,60 @@ index f2a9da0..73d1be9 100644
      let count = i18n::capture_count(s.language, s.count as u32);
      let finish = i18n::tr(s.language, "action.finish_session");
      // El atajo deja de ser texto principal: solo queda en el tooltip accesible
+@@ -383,7 +432,7 @@ pub fn hud(s: &Hud, cx: &mut Cx<Hud>) -> El {
+         .h_full()
+         .radius(HUD_WINDOW_RADIUS)
+         .clip_rounded(HUD_WINDOW_RADIUS)
+-        .fill(palette.window_opaque)
++        .fill(rune::Color::TRANSPARENT)
+         .child(
+             col()
+                 .key("hud-card")
+@@ -392,7 +441,7 @@ pub fn hud(s: &Hud, cx: &mut Cx<Hud>) -> El {
+                 .padding(10.0)
+                 .gap(3.0)
+                 .radius(14.0)
+-                .fill(palette.window_opaque)
++                .fill(palette.window_fill)
+                 .border(1.0, palette.border)
+                 .child(
+                     row()
+@@ -640,8 +689,14 @@ mod tests {
+         assert!(indicator.find("session-finish").is_some());
+ 
+         let system = Hud::default().with_theme(crate::preferences::Theme::System);
+-        assert!(crate::settings::theme_is_dark(system.theme, true));
+-        assert!(!crate::settings::theme_is_dark(system.theme, false));
++        assert_eq!(
++            crate::settings::theme_is_dark(system.theme, true),
++            crate::warm_moon::is_dark()
++        );
++        assert_eq!(
++            crate::settings::theme_is_dark(system.theme, false),
++            crate::warm_moon::is_dark()
++        );
+     }
+ 
+     /// El HUD en sesión ofrece un único control claro de fin: botón accesible
+@@ -770,8 +825,14 @@ mod tests {
+                     card.rect
+                 );
+                 assert_eq!(
+-                    card.fill, root.fill,
+-                    "costura de color en el HUD dark={system_dark} escala {scale}"
++                    root.fill,
++                    rune::Color::TRANSPARENT,
++                    "la raíz del HUD deja ver la tarjeta y el escritorio"
++                );
++                assert_eq!(
++                    card.fill,
++                    crate::panel_theme::palette(true).window_fill,
++                    "la tarjeta del HUD pinta el relleno de su tema oscuro dark={system_dark} escala {scale}"
+                 );
+                 assert!(
+                     (card.radius - 14.0).abs() < 0.01,
 diff --git a/src/ui/settings_bridge.rs b/src/ui/settings_bridge.rs
-index 2f4d2ad..3bee86e 100644
+index 2f4d2ad..2a8ffc5 100644
 --- a/src/ui/settings_bridge.rs
 +++ b/src/ui/settings_bridge.rs
 @@ -10,6 +10,9 @@ use std::{
@@ -1255,3 +2392,156 @@ index 2f4d2ad..3bee86e 100644
      pub fn is_dark(&self, system_dark: bool) -> bool {
          settings::resolve_theme_for(self.preferences.theme, system_dark).dark()
      }
+@@ -466,27 +469,32 @@ fn handle_runtime_settings_action(
+         settings::SettingsAction::SetStartup(enabled) => {
+             let enabled = *enabled;
+             panel_handle.update(move |s, _| {
++                let lang = s.preferences.language;
+                 s.message = match crate::startup::set_enabled(enabled) {
+                     Ok(true) => {
+                         if cfg!(target_os = "linux") {
+-                            "Inicio al iniciar sesión activado (autostart XDG).".to_owned()
++                            crate::i18n::tr(lang, "message.startup_enabled").to_string()
+                         } else {
+-                            "Inicio con Windows activado para este usuario (HKCU\\...\\Run)."
+-                                .to_owned()
++                            crate::i18n::tr(lang, "message.startup_enabled_windows").to_string()
+                         }
+                     }
+                     Ok(false) => {
+                         if cfg!(target_os = "linux") {
+-                            "Inicio al iniciar sesión desactivado.".to_owned()
++                            crate::i18n::tr(lang, "message.startup_disabled").to_string()
+                         } else {
+-                            "Inicio con Windows desactivado para este usuario.".to_owned()
++                            crate::i18n::tr(lang, "message.startup_disabled_windows").to_string()
+                         }
+                     }
+                     Err(error) => {
++                        let error = error.to_string();
+                         if cfg!(target_os = "linux") {
+-                            format!("No se pudo cambiar el inicio al iniciar sesión: {error}")
++                            crate::i18n::trf(lang, "message.startup_failed", &[("error", &error)])
+                         } else {
+-                            format!("No se pudo cambiar el inicio con Windows: {error}")
++                            crate::i18n::trf(
++                                lang,
++                                "message.startup_failed_windows",
++                                &[("error", &error)],
++                            )
+                         }
+                     }
+                 };
+diff --git a/src/ui/tests.rs b/src/ui/tests.rs
+index a2d089f..9773fd6 100644
+--- a/src/ui/tests.rs
++++ b/src/ui/tests.rs
+@@ -378,8 +378,8 @@ fn theme_preference_resolves_dark_light_and_system() {
+     state.preferences.theme = Theme::Light;
+     assert!(!state.is_dark(true));
+     state.preferences.theme = Theme::System;
+-    assert!(state.is_dark(true));
+-    assert!(!state.is_dark(false));
++    assert_eq!(state.is_dark(true), crate::warm_moon::is_dark());
++    assert_eq!(state.is_dark(false), crate::warm_moon::is_dark());
+ }
+ 
+ /// El contenido del panel (is_dark) y el marco que aplica sync_hud
+@@ -589,12 +589,11 @@ fn test_item(id: u64) -> crate::batch::Capture {
+     }
+ }
+ 
+-/// WIN-01: el panel, el HUD y la galería siguen opacos y sin sombra nativa.
+-/// El aviso es la excepción deliberada: es translúcido para que el hueco
+-/// entre tarjetas enseñe el escritorio en vez de un bloque común. El pin
+-/// tiene su propia opacidad ajustable y no se prueba aquí.
++/// Panel, HUD, galería y aviso son ventanas transparentes para que sus
++/// tarjetas puedan usar el alfa de la opacidad compartida de Warm Moon y
++/// enseñar el escritorio en las esquinas redondeadas.
+ #[test]
+-fn only_the_toast_window_is_transparent() {
++fn own_windows_are_transparent_and_without_native_shadow() {
+     let windows = [
+         (
+             "panel",
+@@ -609,7 +608,7 @@ fn only_the_toast_window_is_transparent() {
+         ),
+     ];
+     for (name, options, native) in windows {
+-        assert!(!options.transparent, "{name} no debe ser transparente");
++        assert!(options.transparent, "{name} debe ser transparente");
+         let debug = format!("{native:?}");
+         assert!(
+             debug.contains("undecorated_shadow: None"),
+@@ -619,7 +618,7 @@ fn only_the_toast_window_is_transparent() {
+     let toast_options = toast::window_options();
+     assert!(
+         toast_options.transparent,
+-        "el aviso sí es translúcido: tarjetas sueltas sobre el escritorio"
++        "el aviso es translúcido: tarjetas sueltas sobre el escritorio"
+     );
+     assert!(
+         format!("{:?}", toast::windows_options()).contains("undecorated_shadow: None"),
+@@ -2115,10 +2114,10 @@ fn hotkey_specs_follow_the_loaded_preferences() {
+     assert_eq!(specs[1].1, "alt+f10");
+     assert_eq!(specs[2].0, ShortcutAction::Finish);
+     assert_eq!(specs[2].1, "alt+f11");
+-    assert_eq!(state.session_shortcut_label(), "alt+f10");
++    assert_eq!(state.session_shortcut_label(), "Alt+F10");
+     // Con sesión activa se anuncia el atajo que la finaliza.
+     state.batch.toggle_session();
+-    assert_eq!(state.session_shortcut_label(), "alt+f11");
++    assert_eq!(state.session_shortcut_label(), "Alt+F11");
+ }
+ 
+ /// `hotkey_field_index` y `hotkey_values` no pueden desalinearse: el plan
+diff --git a/src/ui/window.rs b/src/ui/window.rs
+index 1f03140..3af2adf 100644
+--- a/src/ui/window.rs
++++ b/src/ui/window.rs
+@@ -40,13 +40,14 @@ pub const HUD_SIZE: (f32, f32) = (334.0, 68.0);
+ /// only metadata/paths in memory.
+ pub const PANEL_THUMB_CACHE_LIMIT: usize = 8;
+ 
+-/// Portable options of the panel window (WIN-01): recta, opaca y sin marco,
+-/// siempre encima y con el mínimo que deja respirar al modo compacto.
++/// Portable options of the panel window: sin marco, siempre encima y con el
++/// mínimo que deja respirar al modo compacto.
+ ///
+-/// `transparent: false` y ninguna `undecorated_shadow`: el redondeo lo dibuja
+-/// el borde de la tarjeta de `panel_view` y la silueta nativa se recorta con
+-/// `platform::round_window` al mismo radio. Vive en una función para que la
+-/// prueba global y la creación real no puedan divergir.
++/// `transparent: true` deja que la tarjeta de `panel_view` pinte su alfa de
++/// Warm Moon y que las esquinas redondeadas muestren el escritorio; la
++/// silueta nativa se recorta con `platform::round_window` al mismo radio.
++/// Vive en una función para que la prueba global y la creación real no puedan
++/// divergir.
+ ///
+ /// Con `start_hidden` el panel nace con `visible: false`: en Windows y X11 se
+ /// crea oculto y en Wayland se difiere hasta el primer `show()` desde la
+@@ -55,7 +56,7 @@ pub const PANEL_THUMB_CACHE_LIMIT: usize = 8;
+ pub fn panel_window_options(start_hidden: bool) -> WindowOptions {
+     let mut options = WindowOptions::default();
+     options.borderless = true;
+-    options.transparent = false;
++    options.transparent = true;
+     options.always_on_top = true;
+     options.resizable = false;
+     options.visible = !start_hidden;
+@@ -74,12 +75,12 @@ pub fn panel_windows_options() -> WindowsWindowOptions {
+         .exclude_from_capture(std::env::var_os("CAPTURADOR_DEMO").is_none())
+ }
+ 
+-/// Portable options of the session indicator (WIN-01): the same opaque
+-/// treatment as the panel, fixed at [`HUD_SIZE`] and hidden at birth.
++/// Portable options of the session indicator: transparent like the panel so
++/// its card can use the Warm Moon alpha, fixed at [`HUD_SIZE`] and hidden at birth.
+ pub fn hud_window_options() -> WindowOptions {
+     let mut options = WindowOptions::default();
+     options.borderless = true;
+-    options.transparent = false;
++    options.transparent = true;
+     options.always_on_top = true;
+     options.resizable = false;
+     options.visible = false;

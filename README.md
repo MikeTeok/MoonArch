@@ -154,23 +154,28 @@ transparent corners of native popup menus.
 
 Fork: `https://github.com/MikeTeok/capturador` (proper fork of
 `https://github.com/javicordero/capturador`, default branch `main`, `origin` = fork,
-`upstream` = upstream). The fork adds a `warm_moon` theme on top of upstream commit
-`5cbf06d` in commit `7775119 Add Warm Moon theme integration`.
+`upstream` = upstream). The fork adds Warm Moon synchronization and English UI fixes on
+top of upstream commit `5cbf06d`, in commits `7775119` and `481da6b`.
 
 `Documents/Github/capturador/` is not a full checkout; it contains only the files
 changed/added at their real paths plus `warm-moon.patch` (tracked-file diff; the new
 `src/warm_moon.rs` is included in the overlay and excluded from the patch).
 
-The Warm Moon theme is selectable in Ajustes → General → Tema → **Warm Moon** (stable
-code `warm_moon`) and reads `warm-moon preferences.palette` and `opacity` from
-`~/.local/state/warm-moon/state.json` (`$XDG_STATE_HOME/warm-moon/state.json`). The
-eleven Warm Moon roles map onto Capturador's semantic `Palette` tokens; the panel,
-Ajustes, gallery, session HUD, floating notice, pinned capture bar and scroll-capture
-overlay all use the live palette. While Warm Moon is active, the panel/settings/gallery
-polls refresh the state file and repaint all windows; Capturador windows remain opaque
-by design, with opacity only feeding the internal `window_tint` token. Tests, clippy
-and release build were verified from source; no installed Capturador binary or desktop
-entry was changed.
+The **System** theme (the default; stable code `system`) now follows the live Warm
+Moon palette and shared `opacity` from `warm-moon preferences` in
+`~/.local/state/warm-moon/state.json` (`$XDG_STATE_HOME/warm-moon/state.json`), like
+Cajonera. There is no separate Warm Moon theme option; legacy saved `warm_moon`
+preferences migrate to `system`. While System is active the panel, Settings and gallery
+poll the state file, refresh the palette and repaint all windows live. The eleven Warm
+Moon roles map onto Capturador's semantic `Palette` tokens; Warm Moon opacity (60 =
+alpha 0.60) is applied as real window transparency on the panel, HUD, gallery, Settings,
+toast and pinned-capture bar, while Light and Dark remain explicit opaque alternatives.
+Hardcoded Spanish UI strings in the gallery, save dialogs/messages, pinned-capture and
+startup notices, plus shortcut key names (`Impr Pant` → `Print Screen`, `Mayús` →
+`Shift`, etc.) are localized to English. Tests (`cargo test`, 1133 passed), `cargo check`
+and `cargo build --release` were verified from source; no installed Capturador binary or
+desktop entry was changed. A Capturador process started before `481da6b` must be
+restarted to pick up the new build.
 
 ### Rio, Gram, OpenCode
 
