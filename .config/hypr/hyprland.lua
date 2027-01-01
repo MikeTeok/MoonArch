@@ -404,17 +404,22 @@ hl.window_rule({
 -- PanelWindow::blur(rounded region) through ext-background-effect-v1, so
 -- the blur follows the rounded corners; no layer rules are needed here.
 -- Layer popups (Crabshell's right-click context menus) need blur_popups.
+-- Bar and dock stay on the Top layer so fullscreen hides them, but must draw
+-- above the default-order Top-layer panels (launcher, control center, menus).
+-- Hyprland sorts same-layer surfaces by `order`; the lower order is drawn last.
 hl.layer_rule({
     name = "blur-bar-popups",
     match = { namespace = "^warm-moon-bar$" },
     blur_popups = true,
     ignore_alpha = 0.2,
+    order = -1,
 })
 hl.layer_rule({
     name = "blur-dock-popups",
     match = { namespace = "^warm-moon-dock$" },
     blur_popups = true,
     ignore_alpha = 0.2,
+    order = -1,
 })
 hl.layer_rule({
     name = "blur-panel-popups",
