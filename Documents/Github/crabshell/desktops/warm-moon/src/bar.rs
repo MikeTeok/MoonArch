@@ -14,6 +14,7 @@ use crabshell::prelude::*;
 
 // Nerd Font glyphs used by Warm Moon's bar, with the same codepoints.
 const GLYPH_BLUETOOTH: &str = "\u{f00af}";
+const GLYPH_CLIPBOARD: &str = "\u{f07f}";
 const GLYPH_VOLUME: &str = "\u{f057e}";
 const GLYPH_VOLUME_MUTED: &str = "\u{f0e08}";
 const GLYPH_ETHERNET: &str = "\u{f1483}";
@@ -988,14 +989,17 @@ fn status(cx: &Cx, scale: f32) -> Row {
 /// status bar in separated layout, or inline in a single bar.
 fn clipboard_button(cx: &Cx, scale: f32) -> Button {
   let hover_clip = cx.signal(false);
-  let sz = isz(17.0, scale);
+  let glyph_sz = 20.0 * scale;
   let pad_v = up(7.0, scale);
   let pad_h = up(8.0, scale);
   let radius = (10.0 * scale).max(4.0);
   Button::new(
-    Icon::new("clipboard-outline-symbolic")
-      .size(sz)
-      .tint(move || Some(if hover_clip.get() { accent() } else { text() })),
+    Text::new(GLYPH_CLIPBOARD).style(move || {
+      Style::new()
+        .font(nerd(glyph_sz))
+        .line_height(1.0)
+        .color(if hover_clip.get() { accent() } else { text() })
+    }),
   )
   .accessible_name("Clipboard history")
   .hovered(hover_clip)
