@@ -1,7 +1,7 @@
 {
   "version": 1,
   "language": "en",
-  "theme": "warm_moon",
+  "theme": "system",
   "hotkeys": {
     "capture": "f12",
     "capture_fallback": "Ctrl+Alt+C",

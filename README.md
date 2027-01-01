@@ -155,7 +155,7 @@ transparent corners of native popup menus.
 Fork: `https://github.com/MikeTeok/capturador` (proper fork of
 `https://github.com/javicordero/capturador`, default branch `main`, `origin` = fork,
 `upstream` = upstream). The fork adds Warm Moon synchronization and English UI fixes on
-top of upstream commit `5cbf06d`, in commits `7775119`, `481da6b`, `acc2ca6`, `415c2d9`, `ac88f70` and `cb7840d`.
+top of upstream commit `5cbf06d`, in commits `7775119`, `481da6b`, `acc2ca6`, `415c2d9`, `ac88f70`, `cb7840d` and `43ad6ba`.
 
 `Documents/Github/capturador/` is not a full checkout; it contains only the files
 changed/added at their real paths plus `warm-moon.patch` (tracked-file diff; the new
@@ -178,12 +178,18 @@ installed at `~/.local/bin/capturador` (not backed up), with the matching
 `~/.local/share/applications/com.capturador.Capturador.desktop` (`Exec` absolute) and
 hicolor icon; the desktop entry is required so `xdg-desktop-portal` resolves the
 `com.capturador.Capturador` app id during Wayland `GlobalShortcuts` registration.
-Hyprland's `GlobalShortcuts` portal ignores the trigger sent by apps, so Hyprland binds
-the portal ids explicitly: `F12` → `com.capturador.Capturador:capture`,
+Hyprland's `GlobalShortcuts` portal ignores the trigger sent by apps, so
 `Ctrl+Print` → `session-toggle`, `Ctrl+Shift+Print` → `session-finish`, and
-`Ctrl+Shift+S` → `save-batch`. The saved `capture` preference is `f12`. If the shortcut
-is changed later in Capturador Settings, update the matching Hyprland global bind.
-A Capturador process started before this build must be restarted to pick it up.
+`Ctrl+Shift+S` → `save-batch` use explicit `hl.dsp.global` portal-id binds. `F12` runs
+the backed-up `~/.local/bin/capturador-capture` helper, which invokes
+`~/.local/bin/capturador --background --capture`: if Capturador is already running,
+Rune forwards the arguments through single-instance and the running app starts region
+capture (`43ad6ba`); if it is not running, Capturador starts hidden and captures
+immediately. Background/panel-less capture works, and launching Capturador normally
+while it is running hidden reopens the panel. The saved `capture` preference is `f12`.
+If the shortcut is changed later in Capturador Settings, update the matching Hyprland
+bind or helper. A Capturador process started before this build must be restarted to
+pick it up.
 
 ### Rio, Gram, OpenCode
 

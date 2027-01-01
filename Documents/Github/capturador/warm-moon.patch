@@ -1298,7 +1298,7 @@ index 2d0fcdb..1bfada8 100644
          key: "session.active",
          es: "Sesión de capturas activa",
 diff --git a/src/main.rs b/src/main.rs
-index 01c23ab..67843d4 100644
+index 01c23ab..b2e0778 100644
 --- a/src/main.rs
 +++ b/src/main.rs
 @@ -53,6 +53,8 @@ mod panel_theme;
@@ -1310,6 +1310,24 @@ index 01c23ab..67843d4 100644
  // Benchmarks headless ignorados por defecto; no entran en el binario.
  #[cfg(all(test, any(windows, target_os = "linux")))]
  mod perf_bench;
+@@ -185,13 +187,16 @@ fn main() {
+         rune::run(ui::spec());
+         return;
+     }
+-    let _instance = match platform::initialize() {
++    let instance = match platform::initialize() {
+         Ok(instance) => instance,
+         Err(e) => {
+             platform::report(&e);
+             return;
+         }
+     };
++    if instance.is_forwarded() {
++        return;
++    }
+     ui::run();
+ }
+ 
 diff --git a/src/naming.rs b/src/naming.rs
 index 305b85b..8d398aa 100644
 --- a/src/naming.rs
@@ -2283,18 +2301,47 @@ index 4b37430..477091d 100644
      Ok(offer)
  }
 diff --git a/src/platform/linux/lifecycle.rs b/src/platform/linux/lifecycle.rs
-index 37e2ff2..8caba02 100644
+index 37e2ff2..00b92d5 100644
 --- a/src/platform/linux/lifecycle.rs
 +++ b/src/platform/linux/lifecycle.rs
-@@ -26,7 +26,7 @@ pub fn initialize() -> Result<Instance, String> {
-     if rune::single_instance(APP_ID) {
-         Ok(Instance)
-     } else {
+@@ -15,19 +15,30 @@ pub const APP_ID: &str = "com.capturador.Capturador";
+ /// para que el arranque compile igual que en Windows. No hay handle que
+ /// cerrar: el proceso libera el socket al salir.
+ #[derive(Debug)]
+-pub struct Instance;
++pub struct Instance {
++    forwarded: bool,
++}
++
++impl Instance {
++    /// `true` cuando Rune ya entregó esta ejecución (`--capture`, abrir panel)
++    /// a la instancia primaria; este proceso debe terminar en silencio.
++    pub fn is_forwarded(&self) -> bool {
++        self.forwarded
++    }
++}
+ 
+ /// Toma la instancia única del proceso.
+ ///
+ /// Rune usa un socket en XDG_RUNTIME_DIR y, si no existe, un directorio
+ /// temporal propio del usuario (nunca /tmp directamente). Si ya hay otra
+-/// instancia viva, devuelve el mismo mensaje de usuario que Windows.
++/// instancia viva, Rune reenvía los argumentos a la primaria
++/// (`App::on_open_args`) y devuelve `false`: la nueva ejecución termina sin
++/// error.
+ pub fn initialize() -> Result<Instance, String> {
+-    if rune::single_instance(APP_ID) {
+-        Ok(Instance)
+-    } else {
 -        Err("Capturador ya está abierto.".to_string())
-+        Err("Capturador is already running.".to_string())
-     }
+-    }
++    let primary = rune::single_instance(APP_ID);
++    Ok(Instance {
++        forwarded: !primary,
++    })
  }
  
+ /// Muestra un error de arranque al usuario.
 diff --git a/src/platform/linux/naming.rs b/src/platform/linux/naming.rs
 index 2427fdd..a26866a 100644
 --- a/src/platform/linux/naming.rs
@@ -2481,6 +2528,41 @@ index 03f4409..44335d0 100644
      }
  }
  
+diff --git a/src/platform/mock.rs b/src/platform/mock.rs
+index b132b1c..67ae3cd 100644
+--- a/src/platform/mock.rs
++++ b/src/platform/mock.rs
+@@ -20,6 +20,12 @@ use super::{
+ #[derive(Debug)]
+ pub struct Instance;
+ 
++impl Instance {
++    pub fn is_forwarded(&self) -> bool {
++        false
++    }
++}
++
+ /// Arranque del proceso fuera de Windows.
+ ///
+ /// Todavía no hay instancia única nativa en el mock: siempre se obtiene una
+diff --git a/src/platform/windows/lifecycle.rs b/src/platform/windows/lifecycle.rs
+index a461d1f..6eaf9af 100644
+--- a/src/platform/windows/lifecycle.rs
++++ b/src/platform/windows/lifecycle.rs
+@@ -11,6 +11,13 @@ use windows_sys::Win32::{
+ };
+ 
+ pub struct Instance(HANDLE);
++impl Instance {
++    /// Windows keeps the error path for a second launch (argument forwarding
++    /// is not wired into this backend yet).
++    pub fn is_forwarded(&self) -> bool {
++        false
++    }
++}
+ impl Drop for Instance {
+     fn drop(&mut self) {
+         // SAFETY: this is our owned mutex handle, kept open until exit.
 diff --git a/src/preferences.rs b/src/preferences.rs
 index 9f85754..d032e79 100644
 --- a/src/preferences.rs
@@ -3620,9 +3702,36 @@ index 5d47046..9d2a6b1 100644
              state.message
          );
 diff --git a/src/ui/capture_flow.rs b/src/ui/capture_flow.rs
-index acc3e20..ee1108b 100644
+index acc3e20..da1d98b 100644
 --- a/src/ui/capture_flow.rs
 +++ b/src/ui/capture_flow.rs
+@@ -9,19 +9,19 @@ use super::*;
+ pub(super) enum CaptureRefusal {
+     /// Another operation (capture, save, clipboard, history…) holds `busy`.
+     Busy,
+-    /// The panel handle or its native window does not exist yet.
++    /// The app handle does not exist yet.
+     NoRuntime,
+ }
+ 
+ /// Pure form of the guards at the top of `start_capture`.
+-pub(super) fn capture_refusal(
+-    busy: bool,
+-    has_handle: bool,
+-    has_panel: bool,
+-) -> Option<CaptureRefusal> {
++///
++/// The panel's native window is optional: on Wayland a background launch
++/// (`--background`) has no panel window yet, but capture overlays only need
++/// the app handle.
++pub(super) fn capture_refusal(busy: bool, has_handle: bool) -> Option<CaptureRefusal> {
+     if busy {
+         Some(CaptureRefusal::Busy)
+-    } else if !has_handle || !has_panel {
++    } else if !has_handle {
+         Some(CaptureRefusal::NoRuntime)
+     } else {
+         None
 @@ -162,7 +162,11 @@ impl State {
              self.apply_panel(crate::panel_state::Event::CaptureFinished);
          }
@@ -3636,6 +3745,37 @@ index acc3e20..ee1108b 100644
          eprintln!("capturador: captura {generation} colgada liberada al pulsar de nuevo");
      }
      /// Pide el sonido de obturador solo cuando la captura terminó con imagen
+@@ -189,9 +193,7 @@ impl State {
+     }
+ 
+     pub(super) fn start_capture(&mut self, mode: CaptureMode, start_session: bool) {
+-        if let Some(CaptureRefusal::Busy) =
+-            capture_refusal(self.busy, self.handle.is_some(), self.panel.is_some())
+-        {
++        if let Some(CaptureRefusal::Busy) = capture_refusal(self.busy, self.handle.is_some()) {
+             if self.stale_capture(Instant::now()) {
+                 // El worker anterior terminó y su actualización de fin no llegó:
+                 // sin esto, cada pulsación posterior se ignoraría para siempre.
+@@ -216,7 +218,7 @@ impl State {
+         // La tarjeta de sesión se oculta en cuanto empieza la captura para no
+         // tapar la selección; vuelve al terminar si la sesión sigue activa.
+         self.sync_hud_visibility();
+-        let (Some(handle), Some(panel)) = (self.handle.clone(), self.panel.as_ref()) else {
++        let Some(handle) = self.handle.clone() else {
+             self.end_capture_without_worker(None);
+             return;
+         };
+@@ -230,7 +232,9 @@ impl State {
+         self.pause_toast_for_capture();
+         crate::platform::capture::diag_mark_external("t_hide_start");
+         let visibility = match platform::CaptureVisibility::hide_windows(
+-            std::iter::once(panel)
++            self.panel
++                .as_ref()
++                .into_iter()
+                 .chain(hud)
+                 .chain(gallery)
+                 .chain(toast),
 @@ -270,6 +274,7 @@ impl State {
          .into();
          crate::platform::capture::keep_hdr_original(self.preferences.keep_hdr_original);
@@ -3827,6 +3967,19 @@ index 38ed210..a701ec7 100644
  }
  pub(super) fn preview_history(
      service: &mut HistoryService,
+diff --git a/src/ui/hotkey_diag.rs b/src/ui/hotkey_diag.rs
+index c54f4b5..12d4f6f 100644
+--- a/src/ui/hotkey_diag.rs
++++ b/src/ui/hotkey_diag.rs
+@@ -89,7 +89,7 @@ pub(super) fn run_hotkey_diagnostic() {
+     );
+     eprintln!(
+         "  en este diagnóstico (sin panel): capture_refusal = {:?}",
+-        capture_refusal(false, false, false)
++        capture_refusal(false, false)
+     );
+     let presses = Arc::new(AtomicUsize::new(0));
+     let counter = presses.clone();
 diff --git a/src/ui/panel.rs b/src/ui/panel.rs
 index d98466f..0ea773a 100644
 --- a/src/ui/panel.rs
@@ -3841,10 +3994,10 @@ index d98466f..0ea773a 100644
          // La región redondeada va en píxeles físicos y no sigue a la ventana:
          // se reaplica tras cada ajuste de tamaño o de DPI. Es idempotente.
 diff --git a/src/ui/run.rs b/src/ui/run.rs
-index 240fdc9..fb7c21e 100644
+index 240fdc9..f176e1a 100644
 --- a/src/ui/run.rs
 +++ b/src/ui/run.rs
-@@ -28,12 +28,15 @@ pub fn run() {
+@@ -28,14 +28,18 @@ pub fn run() {
          }
          startup_mark("capturador.run");
      }
@@ -3859,9 +4012,41 @@ index 240fdc9..fb7c21e 100644
 -        eprintln!("capturador: no se pudo aplicar el icono de la aplicación: {error}");
 +        eprintln!("capturador: could not apply the application icon: {error}");
      }
-     rune::run_windows_with(RunOptions::default(), |_| {
+-    rune::run_windows_with(RunOptions::default(), |_| {
++    let start_capture = std::env::args_os().any(|arg| arg == "--capture");
++    rune::run_windows_with(RunOptions::default(), move |_| {
          let startup_started = Instant::now();
-@@ -76,7 +79,7 @@ pub fn run() {
+         startup_mark("capturador.factory");
+         // Screenshot-only hook (see docs/capturas): inert without CAPTURADOR_DEMO.
+@@ -55,7 +59,26 @@ pub fn run() {
+             .keep_running()
+             .window_options(panel_window_options(start_hidden).windows(|_| panel_windows_options()))
+             .on_focus(auto_hide_on_blur)
+-            .on_window_geometry(panel_geometry);
++            .on_window_geometry(panel_geometry)
++            .on_open_args(|s, launch, _tx| {
++                // Secondary launch: desktop entry reopens the panel; the
++                // Hyprland F12 helper asks for a capture. A bare
++                // `--background` launch must not pop the panel up.
++                let mut wants_capture = false;
++                let mut wants_background = false;
++                for arg in launch.args() {
++                    match arg.to_str() {
++                        Some("--capture") => wants_capture = true,
++                        Some("--background") => wants_background = true,
++                        _ => {}
++                    }
++                }
++                if wants_capture {
++                    s.capture_mode(CaptureMode::Region);
++                } else if !wants_background {
++                    s.show_panel();
++                }
++            });
+         let main = panel.handle();
+         let init_main = main.clone();
+         let connect_hud = main.clone();
+@@ -76,7 +99,7 @@ pub fn run() {
          };
          let mut indicator = if hud_overlay.is_none() {
              let app = App::new(AppSpec::new(
@@ -3870,7 +4055,7 @@ index 240fdc9..fb7c21e 100644
                  HUD_SIZE,
                  Hud::default,
                  hud,
-@@ -99,7 +102,7 @@ pub fn run() {
+@@ -99,7 +122,7 @@ pub fn run() {
              setup: Some(gallery::setup),
              poll: Some(gallery::poll),
              ..AppSpec::new(
@@ -3879,7 +4064,7 @@ index 240fdc9..fb7c21e 100644
                  gallery::WINDOW_SIZE,
                  || Gallery::new(|_, _| {}),
                  gallery::view,
-@@ -184,15 +187,28 @@ pub fn run() {
+@@ -184,15 +207,28 @@ pub fn run() {
                      ui.update(move |s, tx| s.apply_pin_action(path, command, tx));
                      return;
                  }
@@ -3915,7 +4100,16 @@ index 240fdc9..fb7c21e 100644
              })
          });
  
-@@ -243,6 +259,7 @@ pub fn run() {
+@@ -230,7 +266,7 @@ pub fn run() {
+                 let tray_panel = tray_panel.clone();
+                 let tray_settings = tray_settings.clone();
+                 ready_main.update(move |s, _| {
+-                    finish_startup(s, tray_panel, tray_settings, migrate_startup);
++                    finish_startup(s, tray_panel, tray_settings, migrate_startup, start_capture);
+                 });
+             });
+         let panel = panel.init(move || {
+@@ -243,6 +279,7 @@ pub fn run() {
                  pins: Some(pins),
                  tray: None,
                  preferences: loaded,
@@ -3923,7 +4117,22 @@ index 240fdc9..fb7c21e 100644
                  prefs_path: preferences_path,
                  live_hotkeys,
                  shared_preferences: Some(shared_for_state),
-@@ -311,11 +328,11 @@ pub fn run() {
+@@ -266,7 +303,13 @@ pub fn run() {
+         // `startup_done` para que `on_ready` no lo repita cuando ocurra.
+         if start_hidden {
+             main.update(move |s, _| {
+-                finish_startup(s, startup_panel, startup_settings, migrate_startup);
++                finish_startup(
++                    s,
++                    startup_panel,
++                    startup_settings,
++                    migrate_startup,
++                    start_capture,
++                );
+             });
+         }
+         let indicator = indicator
+@@ -311,11 +354,11 @@ pub fn run() {
                          if let Err(error) =
                              platform::fit_client_size(&window, HUD_SIZE.0, HUD_SIZE.1)
                          {
@@ -3937,7 +4146,7 @@ index 240fdc9..fb7c21e 100644
                          }
                          let native = window.clone();
                          report_hud.update(move |s, _| {
-@@ -338,11 +355,11 @@ pub fn run() {
+@@ -338,11 +381,11 @@ pub fn run() {
                          gallery::WINDOW_SIZE.0,
                          gallery::WINDOW_SIZE.1,
                      ) {
@@ -3951,7 +4160,7 @@ index 240fdc9..fb7c21e 100644
                      }
                      let native = window.clone();
                      gallery_created.update(move |s, _| {
-@@ -358,6 +375,7 @@ pub fn run() {
+@@ -358,6 +401,7 @@ pub fn run() {
                      {
                          let mut options = WindowOptions::default();
                          options.visible = false;
@@ -3959,7 +4168,15 @@ index 240fdc9..fb7c21e 100644
                          options.min_size = Some((640.0, 480.0));
                          options
                      }
-@@ -450,7 +468,7 @@ fn finish_startup(
+@@ -437,6 +481,7 @@ fn finish_startup(
+     tray_panel: AppHandle<State>,
+     tray_settings: AppHandle<settings::Settings>,
+     migrate_startup: bool,
++    start_capture: bool,
+ ) {
+     if s.startup_done {
+         return;
+@@ -450,7 +495,7 @@ fn finish_startup(
      // desactiva y una demo no escribe nada.
      if migrate_startup {
          if let Err(error) = crate::startup::migrate_legacy() {
@@ -3968,7 +4185,17 @@ index 240fdc9..fb7c21e 100644
          }
      }
      // sync_hud se hace aquí y no en on_created: HUD, galería, aviso y estado
-@@ -494,7 +512,7 @@ fn start_tray(
+@@ -460,6 +505,9 @@ fn finish_startup(
+     s.reconcile_printscreen_startup();
+     s.retry_shortcuts();
+     s.sync_settings_status();
++    if start_capture {
++        s.capture_mode(CaptureMode::Region);
++    }
+     if let Some(path) = s.prefs_path.clone() {
+         preferences::spawn_orphan_cleanup(path);
+     }
+@@ -494,7 +542,7 @@ fn start_tray(
      }) {
          Ok(tray) => Some(tray),
          Err(error) => {
@@ -4819,7 +5046,7 @@ index 2f4d2ad..0c8f0e8 100644
              });
          }
 diff --git a/src/ui/tests.rs b/src/ui/tests.rs
-index a2d089f..9773fd6 100644
+index a2d089f..07f114d 100644
 --- a/src/ui/tests.rs
 +++ b/src/ui/tests.rs
 @@ -378,8 +378,8 @@ fn theme_preference_resolves_dark_light_and_system() {
@@ -4868,7 +5095,17 @@ index a2d089f..9773fd6 100644
      );
      assert!(
          format!("{:?}", toast::windows_options()).contains("undecorated_shadow: None"),
-@@ -2115,10 +2114,10 @@ fn hotkey_specs_follow_the_loaded_preferences() {
+@@ -663,7 +662,8 @@ fn background_start_creates_the_panel_hidden_and_leaves_it_reopenable() {
+         "panel_window_options(start_hidden)",
+         "PanelState::new(!start_hidden)",
+         "if start_hidden {",
+-        "finish_startup(s, startup_panel, startup_settings, migrate_startup)",
++        "finish_startup(",
++        "start_capture,",
+     ] {
+         assert!(production.contains(wiring), "falta el cableado {wiring}");
+     }
+@@ -2115,10 +2115,10 @@ fn hotkey_specs_follow_the_loaded_preferences() {
      assert_eq!(specs[1].1, "alt+f10");
      assert_eq!(specs[2].0, ShortcutAction::Finish);
      assert_eq!(specs[2].1, "alt+f11");
@@ -4881,6 +5118,37 @@ index a2d089f..9773fd6 100644
  }
  
  /// `hotkey_field_index` y `hotkey_values` no pueden desalinearse: el plan
+@@ -2699,24 +2699,18 @@ fn combine_batch_with_one_capture_leaves_the_batch_unchanged() {
+ }
+ 
+ /// Las guardas de `start_capture` en orden: `busy` manda y, sin él, la
+-/// falta de panel/ventana nativa impide arrancar.
++/// falta de handle de la app impide arrancar. El panel nativo es opcional
++/// (un arranque en segundo plano en Wayland todavía no lo ha creado).
+ #[test]
+ fn capture_refusals_follow_the_order_of_start_capture() {
+-    assert_eq!(capture_refusal(false, true, true), None);
++    assert_eq!(capture_refusal(false, true), None);
++    assert_eq!(capture_refusal(true, true), Some(CaptureRefusal::Busy));
+     assert_eq!(
+-        capture_refusal(true, true, true),
+-        Some(CaptureRefusal::Busy)
+-    );
+-    assert_eq!(
+-        capture_refusal(false, false, true),
+-        Some(CaptureRefusal::NoRuntime)
+-    );
+-    assert_eq!(
+-        capture_refusal(false, true, false),
++        capture_refusal(false, false),
+         Some(CaptureRefusal::NoRuntime)
+     );
+     assert_eq!(
+-        capture_refusal(true, false, false),
++        capture_refusal(true, false),
+         Some(CaptureRefusal::Busy),
+         "con busy no se llega a mirar el runtime"
+     );
 diff --git a/src/ui/window.rs b/src/ui/window.rs
 index 1f03140..3af2adf 100644
 --- a/src/ui/window.rs
