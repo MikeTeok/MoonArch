@@ -3,7 +3,7 @@
 //! footer with Restart Dock and Close. Every change applies live and is
 //! saved in `~/.local/state/warm-moon/state.json`.
 
-use crate::config::{self, BarPrefs, BarPreset, PaletteKey, ThemePreset};
+use crate::config::{self, BarPrefs, BarPreset, DockPreset, PaletteKey, ThemePreset};
 use crate::panels;
 use crate::state::{self, Panel, DEFAULT_WALL};
 use crate::theme::*;
@@ -774,7 +774,50 @@ fn apps_page(cx: &Cx) -> Column {
 // ------------------------------------------------------------ Appearance page
 
 fn appearance_page(cx: &Cx) -> Column {
+  let menu = cx.signal(false);
+  let current_label = move || DockPreset::matching(config::dock()).label();
+  let preset_button = Button::new(
+    Row::new()
+      .align(Align::Center)
+      .gap(8)
+      .child(
+        Text::new(move || current_label().to_owned())
+          .style(move || Style::new().font(medium(12.5)).color(text())),
+      )
+      .child(icon("pan-down-symbolic", 14, move || Some(muted()))),
+  )
+  .accessible_name("Dock preset")
+  .style(move || {
+    Style::new()
+      .padding(7, 12)
+      .radius(9.0)
+      .background(surface())
+      .border(1.0, border().with_alpha(0.35))
+      .transition(FADE)
+  })
+  .hover_style(move || Style::new().background(hover()))
+  .on_click(move |_| menu.update(|v| *v = !*v));
+
+  let mut options = option_list().visible(move || menu.get());
+  for preset in DockPreset::ALL {
+    let m = menu;
+    options = options.child(option_button(
+      preset.label(),
+      move || DockPreset::matching(config::dock()) == preset,
+      move |_| {
+        config::set_dock(preset.apply(config::dock()));
+        m.set(false);
+      },
+    ));
+  }
+  let preset_row = setting_row(
+    "Dock preset",
+    "Floating pill or an edge-attached dock with concave flares",
+    preset_button,
+  );
+
   let mut rows = Vec::new();
+  rows.push(preset_row);
   rows.push(slider_row(
     cx,
     "Dock size",
@@ -843,8 +886,9 @@ fn appearance_page(cx: &Cx) -> Column {
     .gap(10)
     .style(move || Style::new().width(ROW_W))
     .child(section("DOCK", rows))
+    .child(options)
     .child(note(
-      "Dock size, gap, screen gap and corner radius are applied live. Background opacity and colours live on the Theme page.",
+      "Dock size, gap, screen gap and corner radius are applied live. The concave dock uses the same corner radius for its bottom flare. Background opacity and colours live on the Theme page.",
     ))
 }
 

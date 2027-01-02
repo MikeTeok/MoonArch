@@ -258,6 +258,8 @@ pub struct DockPrefs {
   pub icon_size: f32,
   /// Space between icons, in pixels at the normal icon size.
   pub gap: f32,
+  /// Attach the dock to the bottom screen edge with concave flares.
+  pub concave: bool,
   /// Gap between the dock and the bottom screen edge.
   pub edge_gap: f32,
   /// Corner radius of the dock background.
@@ -285,6 +287,7 @@ impl Default for DockPrefs {
     Self {
       icon_size: 44.0,
       gap: 8.0,
+      concave: false,
       edge_gap: 10.0,
       radius: 20.0,
       zoom_time: 200.0,
@@ -296,6 +299,48 @@ impl Default for DockPrefs {
       hide_time: 250.0,
       fade_time: 250.0,
     }
+  }
+}
+
+/// Dock layout presets: a floating pill or an edge-attached concave dock.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum DockPreset {
+  Floating,
+  Concave,
+}
+
+impl DockPreset {
+  pub const ALL: [DockPreset; 2] = [DockPreset::Floating, DockPreset::Concave];
+
+  pub fn label(self) -> &'static str {
+    match self {
+      DockPreset::Floating => "Floating dock",
+      DockPreset::Concave => "Concave dock",
+    }
+  }
+
+  pub fn matching(dock: DockPrefs) -> Self {
+    if dock.concave {
+      DockPreset::Concave
+    } else {
+      DockPreset::Floating
+    }
+  }
+
+  pub fn apply(self, mut dock: DockPrefs) -> DockPrefs {
+    match self {
+      DockPreset::Floating => {
+        dock.concave = false;
+        if dock.edge_gap < 1.0 {
+          dock.edge_gap = 6.0;
+        }
+      }
+      DockPreset::Concave => {
+        dock.concave = true;
+        dock.edge_gap = 0.0;
+      }
+    }
+    dock
   }
 }
 

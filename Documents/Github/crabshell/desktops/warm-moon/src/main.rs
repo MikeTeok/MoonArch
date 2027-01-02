@@ -21,6 +21,7 @@ mod panels;
 
 mod session;
 mod settings;
+mod shapes;
 mod state;
 mod theme;
 mod tray;

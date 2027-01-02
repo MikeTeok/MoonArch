@@ -7,6 +7,7 @@
 use crate::config;
 use crate::menus;
 use crate::panels;
+use crate::shapes::{self, AttachedEdge};
 use crate::state::{self, Panel};
 use crate::theme::*;
 use crabshell::prelude::*;
@@ -17,51 +18,118 @@ use std::time::Duration;
 /// Desktop-entry aliases that identify an application's compositor windows.
 #[derive(Clone)]
 struct AppMatch {
+  /// Lowercased ids, StartupWMClass values and Exec program names.
   aliases: Vec<String>,
+  /// Lowercased names, for windows that expose no app id (such as vkcube).
+  titles: Vec<String>,
+}
+
+/// Lowercase a window or desktop-entry identifier.
+fn normalized(value: &str) -> String {
+  value
+    .trim()
+    .trim_end_matches(".desktop")
+    .to_ascii_lowercase()
+}
+
+/// Drop a trailing version number, so `kbd-layout-viewer5` matches the
+/// `kbd-layout-viewer` window class its toolkit sets.
+fn without_version(value: &str) -> &str {
+  let trimmed = value.trim_end_matches(|c: char| c.is_ascii_digit());
+  trimmed.trim_end_matches(|c: char| matches!(c, '-' | '_' | '.'))
+}
+
+/// Compare identifiers, allowing a trailing version number on either side.
+fn same_id(a: &str, b: &str) -> bool {
+  if a == b {
+    return true;
+  }
+  let a = without_version(a);
+  let b = without_version(b);
+  !a.is_empty() && a == b
+}
+
+/// Collapse case, spaces and punctuation, for matching a title against a name.
+fn compact(value: &str) -> String {
+  value
+    .chars()
+    .filter(|c| c.is_alphanumeric())
+    .flat_map(char::to_lowercase)
+    .collect()
 }
 
 impl AppMatch {
   fn new(entry: &DesktopEntry) -> Self {
     let mut aliases: Vec<String> = Vec::new();
-    let mut add = |value: &str| {
-      let value = value
-        .trim()
-        .trim_end_matches(".desktop")
-        .to_ascii_lowercase();
+    let mut titles: Vec<String> = Vec::new();
+    let mut add_alias = |value: &str| {
+      let value = normalized(value);
       if !value.is_empty() && !aliases.contains(&value) {
         aliases.push(value);
       }
     };
-    add(&entry.id);
+    add_alias(&entry.id);
     if let Some(last) = entry.id.rsplit('.').next() {
-      add(last);
+      add_alias(last);
     }
-    add(&entry.startup_wm_class);
+    add_alias(&entry.startup_wm_class);
     if let Some(program) = entry.command.first() {
       let basename = std::path::Path::new(program)
         .file_name()
         .and_then(|name| name.to_str())
         .unwrap_or(program);
-      add(basename);
+      add_alias(basename);
     }
-    AppMatch { aliases }
+    let name = normalized(&entry.name);
+    if !name.is_empty() {
+      titles.push(name);
+    }
+    for alias in &aliases {
+      let alias = alias.clone();
+      if !titles.contains(&alias) {
+        titles.push(alias.clone());
+      }
+      let stem = without_version(&alias);
+      if !stem.is_empty() {
+        let stem = stem.to_owned();
+        if !titles.contains(&stem) {
+          titles.push(stem);
+        }
+      }
+    }
+    AppMatch { aliases, titles }
   }
 
   fn matches(&self, app_id: &str) -> bool {
-    let app_id = app_id
-      .trim()
-      .trim_end_matches(".desktop")
-      .to_ascii_lowercase();
+    let app_id = normalized(app_id);
     if app_id.is_empty() {
       return false;
     }
-    if self.aliases.iter().any(|alias| alias == &app_id) {
+    if self.aliases.iter().any(|alias| same_id(alias, &app_id)) {
       return true;
     }
     // Some windows carry a reverse-DNS app id while the desktop entry is
     // named only by the application, such as org.mozilla.firefox / firefox.
     let last = app_id.rsplit('.').next().unwrap_or(&app_id);
-    self.aliases.iter().any(|alias| alias == last)
+    self.aliases.iter().any(|alias| same_id(alias, last))
+  }
+
+  /// Match a window by its app id when it has one, or by its title when the
+  /// client never set an app id (vkcube is one).
+  fn matches_window(&self, window: &Toplevel) -> bool {
+    let app_id = window.app_id.trim();
+    if !app_id.is_empty() {
+      return self.matches(app_id);
+    }
+    let title = normalized(&window.title);
+    let compact_title = compact(&title);
+    if compact_title.is_empty() {
+      return false;
+    }
+    self.titles.iter().any(|name| {
+      let name_title = normalized(name);
+      name_title == title || compact(&name_title) == compact_title
+    })
   }
 }
 
@@ -232,15 +300,20 @@ pub fn dock(cx: &Cx, output: &Output) -> PanelWindow {
       return None;
     }
     let dy = offset.get() * hide_dist();
-    Some(
-      Region::rect(
-        r.x.round() as i32,
-        (r.y + dy).round() as i32,
-        r.width.ceil() as u32,
-        r.height.ceil() as u32,
+    let moved = Rect::new(r.x, r.y + dy, r.width, r.height);
+    if config::dock().concave {
+      shapes::attached_region(moved, radius(), AttachedEdge::Bottom)
+    } else {
+      Some(
+        Region::rect(
+          r.x.round() as i32,
+          (r.y + dy).round() as i32,
+          r.width.ceil() as u32,
+          r.height.ceil() as u32,
+        )
+        .radius(radius()),
       )
-      .radius(radius()),
-    )
+    }
   };
   let mask = move || {
     let r = rect.get();
@@ -253,7 +326,12 @@ pub fn dock(cx: &Cx, output: &Output) -> PanelWindow {
     let h = r.height.ceil() as u32;
     let wh = win_h() as i32;
     if shown.get() {
-      let card = Region::rect(x, y, w, h).radius(radius());
+      let card = if config::dock().concave {
+        shapes::attached_region(r, radius(), AttachedEdge::Bottom)
+          .unwrap_or_else(Region::empty)
+      } else {
+        Region::rect(x, y, w, h).radius(radius())
+      };
       let gap_top = (r.y + r.height).round() as i32;
       let gap_h = (wh - gap_top).max(0) as u32;
       Some(card.union(Region::rect(x, gap_top, w, gap_h)))
@@ -264,6 +342,29 @@ pub fn dock(cx: &Cx, output: &Output) -> PanelWindow {
       Some(Region::rect(x, strip_y, w, strip_h))
     }
   };
+  let surface = Canvas::new(move |pen| {
+    if !config::dock().concave {
+      return;
+    }
+    let r = rect.get();
+    if r.width <= 0.0 || r.height <= 0.0 {
+      return;
+    }
+    let dy = offset.get() * hide_dist();
+    let moved = Rect::new(r.x, r.y + dy, r.width, r.height);
+    let opacity = (1.0 - fade.get()).clamp(0.0, 1.0);
+    shapes::paint_attached(
+      pen,
+      moved,
+      radius(),
+      AttachedEdge::Bottom,
+      true,
+      shell_bg(),
+      bar_border(),
+      opacity,
+    );
+  })
+  .style(Style::new());
 
   // Hyprland with `input:follow_mouse = 0` keeps pointer focus on a layer
   // surface when the pointer moves onto an unfocused window, so the dock
@@ -339,17 +440,19 @@ pub fn dock(cx: &Cx, output: &Output) -> PanelWindow {
       // Running applications without a pinned dock item appear after the
       // pinned ones as transient items, in first-seen window order.
       for window in &running {
-        let app_id = window.app_id.trim();
-        if app_id.is_empty() {
+        if window.app_id.trim().is_empty() && window.title.trim().is_empty() {
           continue;
         }
-        if out.iter().any(|entry| AppMatch::new(entry).matches(app_id)) {
+        if out
+          .iter()
+          .any(|entry| AppMatch::new(entry).matches_window(window))
+        {
           continue;
         }
         let mut fallback: Option<DesktopEntry> = None;
         let mut found: Option<DesktopEntry> = None;
         for entry in all {
-          if !AppMatch::new(entry).matches(app_id) {
+          if !AppMatch::new(entry).matches_window(window) {
             continue;
           }
           if !entry.no_display {
@@ -428,10 +531,14 @@ pub fn dock(cx: &Cx, output: &Output) -> PanelWindow {
     .blur(blur)
     .mask(mask)
     .child(
-      Row::new()
-        .justify(Justify::Center)
-        .align(Align::End)
-        .child(sensor),
+      Stack::new()
+        .child(surface)
+        .child(
+          Row::new()
+            .justify(Justify::Center)
+            .align(Align::End)
+            .child(sensor),
+        ),
     )
 }
 
@@ -503,7 +610,7 @@ fn dock_item_menu(
     .list()
     .get()
     .into_iter()
-    .filter(|window| ident.matches(&window.app_id))
+    .filter(|window| ident.matches_window(window))
     .collect();
   if !windows.is_empty() {
     let label = if windows.len() > 1 {
@@ -712,7 +819,7 @@ fn build_card(
               .list()
               .get()
               .iter()
-              .any(|t| t.activated && glow_ident.matches(&t.app_id))
+              .any(|t| t.activated && glow_ident.matches_window(t))
             {
               1.0_f32
             } else {
@@ -773,10 +880,10 @@ fn build_card(
               let windows = toplevels.list().get();
               let running = windows
                 .iter()
-                .any(|t| dot_ident.matches(&t.app_id));
+                .any(|t| dot_ident.matches_window(t));
               let focused = windows
                 .iter()
-                .any(|t| t.activated && dot_ident.matches(&t.app_id));
+                .any(|t| t.activated && dot_ident.matches_window(t));
               let width = if focused { dot_w } else { dot_h };
               Style::new()
                 .left((icon_f - width) * 0.5)
@@ -936,7 +1043,7 @@ fn build_card(
             .list()
             .get()
             .into_iter()
-            .filter(|t| click_ident.matches(&t.app_id))
+            .filter(|t| click_ident.matches_window(t))
             .collect();
           if matching.is_empty() {
             state::launch_entry(cx, &launch_entry);
@@ -1043,14 +1150,20 @@ fn build_card(
     .align(Align::Center)
     .gap(group_gap)
     .style(move || {
-      Style::new()
-        .background(shell_bg())
-        .radius(m.radius)
-        .border(1.0, bar_border())
-        .shadow(SHADOW)
+      let mut st = Style::new()
         .padding(m.card_pad_v, m.card_pad_h)
         .height(m.height)
-        .opacity((1.0 - fade.get()).clamp(0.0, 1.0))
+        .opacity((1.0 - fade.get()).clamp(0.0, 1.0));
+      if config::dock().concave {
+        st = st.background(CLEAR).border(1.0, CLEAR);
+      } else {
+        st = st
+          .background(shell_bg())
+          .radius(m.radius)
+          .border(1.0, bar_border())
+          .shadow(SHADOW);
+      }
+      st
     })
     .child(
       Button::new(
