@@ -210,6 +210,10 @@ pub fn dock(cx: &Cx, output: &Output) -> PanelWindow {
   };
   let radius = move || config::dock_metrics().radius;
   let hide_ms = move || config::dock().hide_time.round().max(0.0) as u32;
+  // Hidden reveal strip: at least 6 px from the bottom edge, even when the
+  // dock's own edge gap is 0 (the concave edge-attached dock).
+  let reveal_height = move || (edge_gap() + 1.0).max(6.0);
+  let reveal_top = move || win_h() as f32 - reveal_height();
 
   // Intelligent hide (Plank / warm-moon): hide when a window of the active
   // application overlaps the shown dock rectangle. The focused window's
@@ -336,9 +340,10 @@ pub fn dock(cx: &Cx, output: &Output) -> PanelWindow {
       let gap_h = (wh - gap_top).max(0) as u32;
       Some(card.union(Region::rect(x, gap_top, w, gap_h)))
     } else {
-      // While hidden only a thin bottom-edge strip under the dock reveals it.
-      let strip_y = (r.y + r.height - 1.0).round() as i32;
-      let strip_h = (wh - strip_y).max(1) as u32;
+      // While hidden a bottom-edge strip reveals the dock; keep it at least
+      // 6 px tall so a dock with edge_gap = 0 (concave) is easy to summon.
+      let strip_y = reveal_top().round() as i32;
+      let strip_h = reveal_height().ceil() as u32;
       Some(Region::rect(x, strip_y, w, strip_h))
     }
   };
@@ -413,7 +418,7 @@ pub fn dock(cx: &Cx, output: &Output) -> PanelWindow {
     let within_y = if shown.get_untracked() {
       local_y >= r.y && local_y <= wh + 1.0
     } else {
-      local_y >= r.y + r.height - 1.0 && local_y <= wh + 1.0
+      local_y >= reveal_top() - 1.0 && local_y <= wh + 1.0
     };
     if inside.get_untracked()
       && !drag_gesture.get_untracked()
