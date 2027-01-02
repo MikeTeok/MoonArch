@@ -1,5 +1,5 @@
 [colors]
-background = '#201727' #201727
+background = '#201727'
 foreground = '#e0def4'
 selection-background = '#c4a7e7'
 selection-foreground = '#201727'
@@ -9,7 +9,7 @@ cursor = '#e0def4'
 tabs = '#908caa'
 tabs-active = '#e0def4'
 
-black = '#393552'
+black = '#3c3852'
 red = '#eb6f92'
 green = '#3e8fb0'
 yellow = '#f6c177'
@@ -18,7 +18,7 @@ magenta = '#c4a7e7'
 cyan = '#ea9a97'
 white = '#e0def4'
 
-dim-black = '#6e6a86'
+dim-black = '#6d6a85'
 dim-red = '#eb6f92'
 dim-green = '#3e8fb0'
 dim-yellow = '#f6c177'
@@ -27,7 +27,7 @@ dim-magenta = '#c4a7e7'
 dim-cyan = '#ea9a97'
 dim-white = '#e0def4'
 
-light-black = '#6e6a86'
+light-black = '#6d6a85'
 light-red = '#eb6f92'
 light-green = '#3e8fb0'
 light-yellow = '#f6c177'

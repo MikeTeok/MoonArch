@@ -24,99 +24,12 @@ mod session;
 mod settings;
 mod shapes;
 mod state;
+mod sync;
 mod theme;
 mod tray;
 
 use crabshell::prelude::*;
 use std::path::PathBuf;
-
-/// Sets a nested JSON string at `path`, returning whether its value changed.
-fn set_json_string(
-  root: &mut crabshell::serde_json::Map<String, crabshell::serde_json::Value>,
-  path: &[&str],
-  value: &str,
-) -> bool {
-  let Some((key, parents)) = path.split_last() else {
-    return false;
-  };
-  let mut object = root;
-  for parent in parents {
-    let Some(next) = object.get_mut(*parent).and_then(|v| v.as_object_mut()) else {
-      return false;
-    };
-    object = next;
-  }
-  if object.get(*key).and_then(|v| v.as_str()) == Some(value) {
-    return false;
-  }
-  object.insert(
-    (*key).to_owned(),
-    crabshell::serde_json::Value::String(value.to_owned()),
-  );
-  true
-}
-
-/// Keep OpenCode's accent-role tokens on Warm Moon's live Accent colour.
-fn sync_opencode_theme(palette: &config::Palette) {
-  let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else {
-    return;
-  };
-  let path = home.join(".config/opencode/themes/rosepine-transparent.json");
-  let Ok(text) = std::fs::read_to_string(&path) else {
-    return;
-  };
-  let Ok(mut json) = crabshell::serde_json::from_str::<crabshell::serde_json::Value>(&text) else {
-    return;
-  };
-  let accent = config::hex_string(palette.accent);
-  let Some(root) = json.as_object_mut() else {
-    return;
-  };
-  let mut changed = false;
-  if let Some(defs) = root.get_mut("defs").and_then(|v| v.as_object_mut()) {
-    // Legacy V1 theme.
-    if defs.get("wmAccent").and_then(|v| v.as_str()) != Some(accent.as_str()) {
-      defs.insert(
-        "wmAccent".into(),
-        crabshell::serde_json::Value::String(accent.clone()),
-      );
-      changed = true;
-    }
-    if let Some(theme) = root.get_mut("theme").and_then(|v| v.as_object_mut())
-      && let Some(secondary) = theme.get_mut("secondary").and_then(|v| v.as_object_mut())
-    {
-      for mode in ["dark", "light"] {
-        if secondary.get(mode).and_then(|v| v.as_str()) != Some("wmAccent") {
-          secondary.insert(mode.into(), "wmAccent".into());
-          changed = true;
-        }
-      }
-    }
-  } else if root.contains_key("base") {
-    // V2 theme: update every accent-derived token, including the selection
-    // highlight, while leaving fixed on-accent foreground colours alone.
-    for path in [
-      &["base", "background", "selection"][..],
-      &["base", "text", "action", "primary", "$selected"][..],
-      &["base", "text", "action", "secondary", "$focused"][..],
-      &["base", "text", "formfield", "$hovered"][..],
-      &["base", "text", "formfield", "$focused"][..],
-      &["base", "text", "formfield", "$pressed"][..],
-      &["base", "text", "formfield", "$selected"][..],
-      &["base", "syntax", "number"][..],
-      &["base", "markdown", "heading"][..],
-      &["dark", "hue", "purple", "400"][..],
-    ] {
-      changed |= set_json_string(root, path, &accent);
-    }
-  }
-  if changed && let Ok(pretty) = crabshell::serde_json::to_string_pretty(&json) {
-    let out = format!("{pretty}\n");
-    if out != text {
-      let _ = std::fs::write(&path, out);
-    }
-  }
-}
 
 fn main() {
   crabshell::run(|cx| {
@@ -151,7 +64,7 @@ fn main() {
     icons::apply_to_desktop(&icon_theme);
     cursor::apply_to_desktop(&config::cursor_theme(), config::cursor_size());
     gtk::apply_to_desktop(&config::palette(), config::opacity(), true);
-    sync_opencode_theme(&config::palette());
+    sync::sync_all(&config::palette(), config::opacity());
     aurora::sync_theme(&config::palette(), config::opacity());
     cx.on_change(
       move || Some(config::icon_theme()),
@@ -172,7 +85,7 @@ fn main() {
       move |_cx, appearance| {
         let (palette, opacity) = appearance;
         gtk::apply_to_desktop(palette, *opacity, false);
-        sync_opencode_theme(palette);
+        sync::sync_all(palette, *opacity);
         aurora::sync_theme(palette, *opacity);
       },
     );
