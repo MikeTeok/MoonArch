@@ -86,15 +86,7 @@ fn anchors(corner: NotificationCorner) -> Anchors {
   }
 }
 
-fn margins(corner: NotificationCorner) -> Margins {
-  let pad = PAD as i32;
-  match corner {
-    NotificationCorner::TopLeft => Margins::new((panels::top() - pad).max(0), 0, 0, 0),
-    NotificationCorner::TopRight => Margins::new((panels::top() - pad).max(0), 0, 0, 0),
-    NotificationCorner::BottomLeft => Margins::new(0, 0, (panels::bottom() - pad).max(0), 0),
-    NotificationCorner::BottomRight => Margins::new(0, 0, (panels::bottom() - pad).max(0), 0),
-  }
-}
+
 
 #[derive(Clone, Copy, PartialEq)]
 struct CardShape {
@@ -144,13 +136,18 @@ fn cards_region(cards: Signal<BTreeMap<u32, Region>>) -> impl Fn() -> Option<Reg
   }
 }
 
-/// The notification toast layer for one output.
+/// The notification toast layer for one output. The window stays a fixed
+/// size anchored to the chosen corner so adding or removing a card never
+/// moves or resizes the layer surface underneath an animation.
 pub fn toasts(cx: &Cx, output: &Output) -> PanelWindow {
   let notes = cx.notifications();
   let popups = notes.popups();
   let visible_popups = popups;
+  let info = cx.output_info(output.name());
   let card_regions: Signal<BTreeMap<u32, Region>> = cx.signal(BTreeMap::new());
   let list_regions = card_regions;
+  let window_w = (CARD_W + 2.0 * PAD as f32).round() as u32;
+  let output_h = move || info.with(|i| i.as_ref().map_or(1080, |o| o.height));
 
   let list = Column::new()
     .gap(CARD_GAP)
@@ -170,26 +167,43 @@ pub fn toasts(cx: &Cx, output: &Output) -> PanelWindow {
       |notification: &Notification| notification.id,
       move |cx, notification| toast(cx, notification, list_regions),
     )
-    .exit(EXIT_WAIT)
-    .displaced(MOVE_TRANSITION);
+    .exit(EXIT_WAIT);
+
+  let outer = Column::new()
+    .justify(move || {
+      if config::notification_corner().is_bottom() {
+        Justify::End
+      } else {
+        Justify::Start
+      }
+    })
+    .style(move || {
+      let corner = config::notification_corner();
+      let top = if corner.is_bottom() { 0 } else { panels::top().max(0) as u32 };
+      let bottom = if corner.is_bottom() { panels::bottom().max(0) as u32 } else { 0 };
+      Style::new()
+        .width(window_w as f32)
+        .height(output_h() as f32)
+        .padding_top(top)
+        .padding_bottom(bottom)
+        .padding_left(PAD)
+        .padding_right(PAD)
+    })
+    .child(list);
 
   PanelWindow::new(output)
     .anchors(move || anchors(config::notification_corner()))
-    .margins(move || margins(config::notification_corner()))
     .layer(Layer::Overlay)
     .exclusive_zone(-1)
-    .fit_content(true)
+    .width(window_w)
+    .height(move || output_h())
     .keyboard_focus(KeyboardFocus::None)
     .namespace("warm-moon-notification")
     .visible(move || !visible_popups.with(Vec::is_empty))
     .exit(EXIT_WAIT)
     .blur(cards_region(card_regions))
     .mask(cards_region(card_regions))
-    .child(
-      Column::new()
-        .style(Style::new().padding(PAD, PAD))
-        .child(list),
-    )
+    .child(outer)
 }
 
 /// One notification card, anchored to the selected corner and animated from
@@ -219,11 +233,50 @@ fn toast(
   };
 
   let slot_rect: Signal<Rect> = cx.signal(Rect::default());
+  let placed = cx.signal(false);
+  let initialized = cx.signal(false);
+  let target_y = cx.signal(0.0_f32);
+  let y_anim = cx.animation(move || target_y.get(), MOVE_TRANSITION);
+  let visual_y = y_anim.value();
+  cx.effect(move || {
+    let slot = slot_rect.get();
+    if slot.height <= 0.0 {
+      return;
+    }
+    if !placed.get_untracked() {
+      placed.set(true);
+      target_y.set(slot.y);
+      y_anim.jump();
+    } else if (target_y.get_untracked() - slot.y).abs() > 0.01 {
+      target_y.set(slot.y);
+    }
+  });
+  cx.effect(move || {
+    if placed.get()
+      && !initialized.get_untracked()
+      && (visual_y.get() - target_y.get()).abs() < 0.01
+    {
+      initialized.set(true);
+    }
+  });
+  let visual_offset = move || {
+    if !initialized.get() {
+      return 0.0;
+    }
+    visual_y.get() - slot_rect.get().y
+  };
+
   cx.effect(move || {
     let slot = slot_rect.get();
     let p = progress.get();
+    let y = if initialized.get() {
+      visual_y.get()
+    } else {
+      slot.y
+    };
+    let shape_slot = Rect::new(slot.x, y, slot.width, slot.height);
     let region = (slot.width > 0.0 && slot.height > 0.0 && p > 0.001).then(|| {
-      region_for(card_shape(slot, p, config::notification_corner()))
+      region_for(card_shape(shape_slot, p, config::notification_corner()))
     });
     let changed = card_regions.try_with(|map| map.get(&id) != region.as_ref());
     if changed == Some(true) {
@@ -398,6 +451,7 @@ fn toast(
 
   Stack::new()
     .geometry(slot_rect)
+    .style(move || Style::new().translate(0.0, visual_offset()))
     .child(background)
     .child(button)
 }

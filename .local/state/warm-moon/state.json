@@ -57,7 +57,7 @@
       "aurora",
       "rustdesk"
     ],
-    "notification_corner": "top_right",
+    "notification_corner": "bottom_right",
     "opacity": 60.0,
     "palette": {
       "accent": "#c4a7e7",
