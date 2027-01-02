@@ -234,7 +234,10 @@ pub fn bar(cx: &Cx, output: &Output) -> PanelWindow {
   // bar+panel+fillet outline instead (see `calendar::paint`).
   let shadow_visible = move || {
     let b = config::bar();
-    b.split && b.shadow && drawer.with(|f| f.active && calendar::card_shadow_factor(f) > 0.001)
+    b.split
+      && !b.concave
+      && b.shadow
+      && drawer.with(|f| f.active && calendar::card_shadow_factor(f) > 0.001)
   };
   let card_shadow_box = Stack::new().style(move || {
     let f = drawer.get();
@@ -301,7 +304,23 @@ pub fn bar(cx: &Cx, output: &Output) -> PanelWindow {
         );
       }
       if f.active {
-        calendar::paint(pen, &f);
+        let panel = &f.geom.panel;
+        let rect = Rect::new(
+          panel.x as f32,
+          panel.y as f32,
+          panel.width as f32,
+          panel.height as f32,
+        );
+        shapes::paint_attached(
+          pen,
+          rect,
+          panel.radius as f32,
+          AttachedEdge::Top,
+          shadow,
+          shell_bg(),
+          bar_border(),
+          1.0,
+        );
       }
     } else {
       calendar::paint(pen, &f);
