@@ -19,9 +19,31 @@ fn tray_icon_size(scale: f32) -> u32 {
   (24.0 * scale).round().max(18.0) as u32
 }
 
+/// Our white RustDesk mark in the user's hicolor theme. RustDesk recreates
+/// its own PNG in `$XDG_RUNTIME_DIR/tray-icon` on boot, so that copy does
+/// not survive a reboot.
+fn rustdesk_tray_icon() -> Option<IconSource> {
+  let home = std::env::var_os("HOME").map(PathBuf::from)?;
+  let path = home.join(".local/share/icons/hicolor/scalable/apps/moonarch-rustdesk-symbolic.svg");
+  path.is_file().then(|| IconSource::File(path))
+}
+
+fn is_rustdesk(item: &TrayItem) -> bool {
+  let mentions = |value: &str| value.to_ascii_lowercase().contains("rustdesk");
+  mentions(&item.icon_name)
+    || mentions(&item.attention_icon_name)
+    || mentions(&item.title)
+    || mentions(&item.app_id)
+}
+
 /// Icon source for an item, handling absolute IconName paths and Ayatana
 /// icon directories before falling back to the stock lookup.
 fn item_icon(item: &TrayItem, size: u32) -> Option<IconSource> {
+  if is_rustdesk(item)
+    && let Some(icon) = rustdesk_tray_icon()
+  {
+    return Some(icon);
+  }
   let name = match item.status {
     TrayStatus::NeedsAttention if !item.attention_icon_name.is_empty() => {
       item.attention_icon_name.as_str()
