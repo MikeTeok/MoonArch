@@ -1,8 +1,8 @@
 [colors]
-background = '#201727'
+background = '#232136'
 foreground = '#e0def4'
 selection-background = '#c4a7e7'
-selection-foreground = '#201727'
+selection-foreground = '#232136'
 
 cursor = '#e0def4'
 

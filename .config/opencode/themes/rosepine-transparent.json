@@ -123,7 +123,7 @@
       "action": {
         "destructive": {
           "$disabled": "#6f6c87",
-          "base": "#201727"
+          "base": "#232136"
         },
         "primary": {
           "$disabled": "#6f6c87",
@@ -162,7 +162,7 @@
         "base": "#e0def4"
       },
       "muted": "#a09cb9",
-      "selection": "#201727"
+      "selection": "#232136"
     }
   },
   "dark": {

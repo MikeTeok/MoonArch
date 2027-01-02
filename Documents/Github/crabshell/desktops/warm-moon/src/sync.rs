@@ -45,16 +45,6 @@ fn rgba(color: Color, alpha: f32) -> String {
   )
 }
 
-/// Rosé Pine Moon reads best in Rio with this slightly darker, warmer
-/// background; other themes use the palette's own background colour.
-fn effective_background(palette: &Palette) -> Color {
-  if palette.base == config::ThemePreset::RosePineMoon.palette().base {
-    Color::hex("#201727")
-  } else {
-    palette.base
-  }
-}
-
 fn write_if_changed(path: &Path, text: &str) {
   let current = fs::read_to_string(path).unwrap_or_default();
   if current == text {
@@ -97,7 +87,7 @@ fn set_json_string(root: &mut Map<String, Value>, path: &[&str], value: &str) ->
 // ---------------------------------------------------------------------------
 
 pub fn rio_theme_toml(palette: &Palette) -> String {
-  let background = hex(effective_background(palette));
+  let background = hex(palette.base);
   let text = hex(palette.text);
   let muted = hex(palette.muted);
   let accent = hex(palette.accent);
@@ -279,7 +269,7 @@ fn opencode_theme_map(palette: &Palette, opacity: f32) -> Vec<Vec<String>> {
   let info = hex(palette.info);
   let active = hex(palette.active);
   let border = hex(palette.border);
-  let selection_fg = hex(effective_background(palette));
+  let selection_fg = hex(palette.base);
   let text_muted = hex(palette.muted.mix(palette.text, 0.20));
   let faint = muted.clone();
   let disabled = hex(palette.muted.mix(palette.base, 0.30));
@@ -735,11 +725,11 @@ mod tests {
   use crate::config::ThemePreset;
 
   #[test]
-  fn rio_keeps_rose_pine_moon_manual_background() {
+  fn rio_uses_palette_background_for_rose_pine_moon() {
     let theme = rio_theme_toml(&ThemePreset::RosePineMoon.palette());
-    assert!(theme.contains("background = '#201727'"));
+    assert!(theme.contains("background = '#232136'"));
     assert!(theme.contains("selection-background = '#c4a7e7'"));
-    assert!(theme.contains("selection-foreground = '#201727'"));
+    assert!(theme.contains("selection-foreground = '#232136'"));
   }
 
   #[test]
