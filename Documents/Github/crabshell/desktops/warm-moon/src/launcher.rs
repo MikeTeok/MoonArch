@@ -9,9 +9,19 @@ use crabshell::prelude::*;
 
 const WIDTH: f32 = 520.0;
 const TILE_WIDTH: f32 = 92.0;
+const TILE_HEIGHT: f32 = 86.0;
 const APP_ICON: u32 = 40;
 const EDIT_W: f32 = WIDTH - 60.0;
 const EDIT_H: f32 = 236.0;
+const GRID_COLUMNS: usize = 5;
+const GRID_GAP: f32 = 4.0;
+
+/// Visible accent ring and tint for keyboard focus/selection in the launcher.
+fn selected_style() -> Style {
+  Style::new()
+    .background(accent().with_alpha(0.22))
+    .border(1.5, accent())
+}
 
 fn desktop_icon(cx: &Cx, id: &str) -> IconSource {
   app_icon(cx, id, APP_ICON)
@@ -105,6 +115,10 @@ fn app_tile(
   entry: DesktopEntry,
   show_all: Signal<bool>,
   edit_app: Signal<Option<DesktopEntry>>,
+  grid_active: Signal<bool>,
+  grid_picked: Signal<Option<usize>>,
+  search_focus: Signal<bool>,
+  grid_apps: Memo<Vec<DesktopEntry>>,
 ) -> Stack {
   let id = entry.id.clone();
   let name = entry.name.clone();
@@ -115,6 +129,15 @@ fn app_tile(
   let launch_entry = entry;
   let tile_geom: Signal<Rect> = cx.signal(Rect::default());
   let pointer: Signal<Option<Point>> = cx.signal(None);
+  let index_id = id.clone();
+  let tile_index = cx.memo(move || {
+    grid_apps.with(|apps| apps.iter().position(|e| e.id == index_id))
+  });
+  let tile_focus = cx.memo(move || {
+    tile_index
+      .get()
+      .is_some_and(|index| grid_active.get() && grid_picked.get() == Some(index))
+  });
   let button = Button::new(
     Column::new()
       .align(Align::Center)
@@ -133,15 +156,30 @@ fn app_tile(
   .geometry(tile_geom)
   .pointer_position(pointer)
   .accessible_name(id)
+  .focus(move || tile_focus.get())
   .style(
     move || Style::new()
       .width(TILE_WIDTH)
-      .height(86.0)
+      .height(TILE_HEIGHT)
       .padding(8, 4)
-      .radius(8.0),
+      .radius(8.0)
+      .transition(FADE),
   )
   .hover_style(move || Style::new().background(highlight_med()))
+  .focus_style(move || selected_style())
   .pressed_style(move || Style::new().scale(0.96))
+  .on_key(move |_cx, event| {
+    if matches!(
+      &event.key,
+      Key::Left | Key::Right | Key::Up | Key::Down
+    ) && let Some(index) = tile_index.get()
+    {
+      grid_picked.set(Some(index));
+      grid_active.set(true);
+      search_focus.set(false);
+    }
+    false
+  })
   .on_right_click(move |cx| {
     let g = tile_geom.get_untracked();
     let p = pointer
@@ -177,6 +215,9 @@ pub fn panel(cx: &Cx, output: &Output, open: Signal<bool>) -> PanelWindow {
   let apps_sig = entries.applications();
   let query = sh.query;
   let picked = cx.signal(0_usize);
+  let grid_picked: Signal<Option<usize>> = cx.signal(None);
+  let grid_active = cx.signal(false);
+  let search_focus = cx.signal(false);
   let show_all = cx.signal(false);
   let edit_app: Signal<Option<DesktopEntry>> = cx.signal(None);
 
@@ -215,11 +256,16 @@ pub fn panel(cx: &Cx, output: &Output, open: Signal<bool>) -> PanelWindow {
     picked.set(0);
   });
   cx.effect(move || {
-    if !open.get() {
+    if open.get() {
+      search_focus.set(true);
+    } else {
       untrack(|| {
         query.set(String::new());
         show_all.set(false);
         edit_app.set(None);
+        grid_picked.set(None);
+        grid_active.set(false);
+        search_focus.set(false);
       });
     }
   });
@@ -245,6 +291,10 @@ pub fn panel(cx: &Cx, output: &Output, open: Signal<bool>) -> PanelWindow {
       let icon_id = entry.with_untracked(|e| e.id.clone());
       let menu_entry = entry.with_untracked(|e| e.clone());
       let favorite_id = icon_id.clone();
+      let index_id = icon_id.clone();
+      let row_index = cx.memo(move || {
+        results.with(|rows| rows.iter().position(|e| e.id == index_id))
+      });
       let row_geom: Signal<Rect> = cx.signal(Rect::default());
       let pointer: Signal<Option<Point>> = cx.signal(None);
       Button::new(
@@ -283,8 +333,17 @@ pub fn panel(cx: &Cx, output: &Output, open: Signal<bool>) -> PanelWindow {
       )
       .geometry(row_geom)
       .pointer_position(pointer)
-      .style(move || Style::new().height(48.0).padding(0, 10).radius(8.0))
+      .style(move || Style::new().height(48.0).padding(0, 10).radius(8.0).transition(FADE))
       .hover_style(move || Style::new().background(highlight_med()))
+      .focus_style(move || selected_style())
+      .on_key(move |_cx, event| {
+        if matches!(&event.key, Key::Down | Key::Up)
+          && let Some(index) = row_index.get()
+        {
+          picked.set(index);
+        }
+        false
+      })
       .on_right_click(move |cx| {
         let g = row_geom.get_untracked();
         let p = pointer
@@ -307,25 +366,51 @@ pub fn panel(cx: &Cx, output: &Output, open: Signal<bool>) -> PanelWindow {
   )
   .row_height(48)
   .height(move || results.with(|r| r.len().clamp(1, 6) * 48) as u32)
-  .current(move || Some(picked.get()))
-  .highlight(move || Some(Style::new().background(highlight_med()).radius(8.0)))
+  .current(move || search_focus.get().then_some(picked.get()))
+  .highlight(move || Some(selected_style().radius(8.0)))
   .visible(searching);
 
   // Pinned apps, or every app after pressing Show all.
-  let grid = Grid::new().columns(5).gap(4);
+  let grid = Grid::new()
+    .columns(GRID_COLUMNS as u32)
+    .gap(GRID_GAP as u32);
   let grid = grid.children_keyed(
     move || grid_apps.get(),
     |e: &DesktopEntry| e.id.clone(),
     move |cx, entry| {
       let entry_value = entry.with_untracked(|e| e.clone());
-      app_tile(cx, entry_value, show_all, edit_app)
+      app_tile(
+        cx,
+        entry_value,
+        show_all,
+        edit_app,
+        grid_active,
+        grid_picked,
+        search_focus,
+        grid_apps,
+      )
     },
   );
   let grid_height = move || {
-    let rows = grid_apps.with(Vec::len).div_ceil(5).clamp(1, 4) as u32;
-    (rows * 86 + rows.saturating_sub(1) * 4) as f32
+    let rows = grid_apps.with(Vec::len).div_ceil(GRID_COLUMNS).clamp(1, 4) as u32;
+    (rows as f32 * TILE_HEIGHT + rows.saturating_sub(1) as f32 * GRID_GAP) as f32
   };
   let grid_view = ScrollView::new(grid)
+    .ensure_visible(move || {
+      if !grid_active.get() {
+        return None;
+      }
+      let index = grid_picked.get()?;
+      let col = (index % GRID_COLUMNS) as f32;
+      let row = (index / GRID_COLUMNS) as f32;
+      Some(Rect {
+        x: col * (TILE_WIDTH + GRID_GAP),
+        y: row * (TILE_HEIGHT + GRID_GAP),
+        width: TILE_WIDTH,
+        height: TILE_HEIGHT,
+      })
+    })
+    .scroll_transition(FADE)
     .style(move || Style::new().width(WIDTH - 36.0).height(grid_height()));
   let header = Row::new()
     .align(Align::Center)
@@ -352,10 +437,15 @@ pub fn panel(cx: &Cx, output: &Output, open: Signal<bool>) -> PanelWindow {
         })
         .style(move || Style::new().font(sans(12.0)).color(muted())),
       )
-      .style(move || Style::new().padding(4, 8).radius(6.0))
+      .style(move || Style::new().padding(4, 8).radius(6.0).transition(FADE))
       .hover_style(move || Style::new().background(highlight_med()))
+      .focus_style(move || selected_style())
       .pressed_style(move || Style::new().scale(0.96))
-      .on_click(move |_| show_all.update(|value| *value = !*value)),
+      .on_click(move |_| {
+        grid_active.set(false);
+        grid_picked.set(None);
+        show_all.update(|value| *value = !*value);
+      }),
     );
   let pinned = Column::new()
     .gap(10)
@@ -381,7 +471,7 @@ pub fn panel(cx: &Cx, output: &Output, open: Signal<bool>) -> PanelWindow {
     .child(
       TextInput::new(query)
         .placeholder("Search for apps, settings, and documents")
-        .focus(true)
+        .focus(move || search_focus.get())
         .on_accept(move |cx, _| accept(cx, results, picked, accept_open))
         .style(move || Style::new().grow(1.0).font(sans(13.5)).color(text())),
     );
@@ -423,8 +513,9 @@ pub fn panel(cx: &Cx, output: &Output, open: Signal<bool>) -> PanelWindow {
     .child(
       Button::new(icon("emblem-system-symbolic", 17, move || Some(text())))
         .accessible_name("Settings")
-        .style(move || Style::new().padding(8, 8).radius(8.0))
+        .style(move || Style::new().padding(8, 8).radius(8.0).transition(FADE))
         .hover_style(move || Style::new().background(highlight_med()))
+        .focus_style(move || selected_style())
         .on_click(move |cx| {
           state::shell(cx).only(Panel::Settings, true);
         }),
@@ -432,8 +523,9 @@ pub fn panel(cx: &Cx, output: &Output, open: Signal<bool>) -> PanelWindow {
     .child(
       Button::new(icon("system-shutdown-symbolic", 17, move || Some(text())))
         .accessible_name("Power")
-        .style(move || Style::new().padding(8, 8).radius(8.0))
+        .style(move || Style::new().padding(8, 8).radius(8.0).transition(FADE))
         .hover_style(move || Style::new().background(highlight_med()))
+        .focus_style(move || selected_style())
         .on_click(move |cx| {
           state::shell(cx).only(Panel::Session, true);
         }),
@@ -530,8 +622,9 @@ pub fn panel(cx: &Cx, output: &Output, open: Signal<bool>) -> PanelWindow {
     .child(
       Row::new().justify(Justify::End).child(
         Button::new(Text::new("Close").style(move || Style::new().font(sans(12.5)).color(text())))
-          .style(move || Style::new().padding(5, 12).radius(6.0).background(highlight_med()))
+          .style(move || Style::new().padding(5, 12).radius(6.0).background(highlight_med()).transition(FADE))
           .hover_style(move || Style::new().background(hover()))
+          .focus_style(move || selected_style())
           .pressed_style(move || Style::new().scale(0.97))
           .on_click(move |_| edit_app.set(None)),
       ),
@@ -585,17 +678,89 @@ pub fn panel(cx: &Cx, output: &Output, open: Signal<bool>) -> PanelWindow {
         .child(card_stack),
     )
     .on_key(move |cx, event| {
-      let count = results.with(Vec::len);
+      // Typing while a button has the focus drops back into the search field
+      // with the typed character, as a launcher should.
+      if !event.modifiers.ctrl
+        && !event.modifiers.alt
+        && !event.modifiers.logo
+        && !matches!(&event.key, Key::Character(' '))
+        && let Some(text) = event.text.as_deref().filter(|text| !text.is_empty())
+      {
+        query.update(|q| q.push_str(text));
+        search_focus.set(true);
+        grid_active.set(false);
+        grid_picked.set(None);
+        return true;
+      }
+
       if searching() {
-        match event.key {
-          Key::Down if count > 0 => picked.update(|n| *n = (*n + 1) % count),
-          Key::Up if count > 0 => picked.update(|n| *n = (*n + count - 1) % count),
-          Key::Enter => {
+        let count = results.with(Vec::len);
+        match &event.key {
+          Key::Down if count > 0 => {
+            picked.update(|n| *n = (*n + 1) % count);
+            grid_active.set(false);
+            search_focus.set(true);
+            return true;
+          }
+          Key::Up if count > 0 => {
+            picked.update(|n| *n = (*n + count - 1) % count);
+            grid_active.set(false);
+            search_focus.set(true);
+            return true;
+          }
+          Key::Enter if search_focus.get() => {
             accept(cx, results, picked, accept_open);
             return true;
           }
+          Key::Tab => {
+            grid_active.set(false);
+            search_focus.set(false);
+          }
           _ => {}
         }
+        return false;
+      }
+
+      match &event.key {
+        Key::Down | Key::Up | Key::Left | Key::Right => {
+          let count = grid_apps.with(Vec::len);
+          if count == 0 {
+            return false;
+          }
+          let current = grid_picked.get();
+          let next = match (&event.key, current) {
+            (Key::Down, None) => 0,
+            (Key::Right, None) => 0,
+            (Key::Up, None) => count - 1,
+            (Key::Left, None) => count - 1,
+            (Key::Down, Some(i)) => {
+              let next = i + GRID_COLUMNS;
+              if next < count { next } else { i }
+            }
+            (Key::Up, Some(i)) => i.saturating_sub(GRID_COLUMNS),
+            (Key::Right, Some(i)) => {
+              if i % GRID_COLUMNS + 1 < GRID_COLUMNS && i + 1 < count {
+                i + 1
+              } else {
+                i
+              }
+            }
+            (Key::Left, Some(i)) => {
+              if i % GRID_COLUMNS > 0 { i - 1 } else { i }
+            }
+            _ => current.unwrap_or(0),
+          };
+          grid_picked.set(Some(next));
+          grid_active.set(true);
+          search_focus.set(false);
+          return true;
+        }
+        Key::Tab => {
+          grid_active.set(false);
+          grid_picked.set(None);
+          search_focus.set(false);
+        }
+        _ => {}
       }
       false
     });
