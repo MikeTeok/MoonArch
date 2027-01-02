@@ -173,10 +173,10 @@ fn toml_root_string(text: &str, key: &str) -> Option<String> {
   None
 }
 
-fn rio_config_with_opacity(text: &str, alpha: f32) -> String {
-  let value = format!("{alpha:.2}");
+fn toml_table_value(text: &str, section: &str, key: &str, value: &str) -> String {
+  let header = format!("[{section}]");
   let mut out = String::with_capacity(text.len() + 32);
-  let mut in_window = false;
+  let mut in_section = false;
   let mut replaced = false;
   for line in text.split_inclusive('\n') {
     let (content, newline) = match line.strip_suffix('\n') {
@@ -185,21 +185,21 @@ fn rio_config_with_opacity(text: &str, alpha: f32) -> String {
     };
     let trimmed = content.trim();
     if trimmed.starts_with('[') {
-      in_window = trimmed == "[window]";
+      in_section = trimmed == header;
       out.push_str(line);
       continue;
     }
-    if in_window && !replaced {
+    if in_section && !replaced {
       let comment_at = content.find('#').unwrap_or(content.len());
       let code = &content[..comment_at];
       if let Some(eq) = code.find('=')
-        && code[..eq].trim() == "opacity"
+        && code[..eq].trim() == key
       {
         let lhs = code[..eq].trim_end();
         let trailing = code.len().saturating_sub(code.trim_end().len());
         out.push_str(lhs);
         out.push_str(" = ");
-        out.push_str(&value);
+        out.push_str(value);
         if comment_at < content.len() {
           out.push_str(&" ".repeat(trailing.max(1)));
           out.push_str(&content[comment_at..]);
@@ -212,17 +212,26 @@ fn rio_config_with_opacity(text: &str, alpha: f32) -> String {
     out.push_str(line);
   }
   if !replaced {
-    if let Some(start) = out.find("[window]") {
+    if let Some(start) = out.find(&header) {
       let insert_at = out[start..]
         .find('\n')
         .map(|pos| start + pos + 1)
         .unwrap_or(out.len());
-      out.insert_str(insert_at, &format!("opacity = {value}\n"));
+      out.insert_str(insert_at, &format!("{key} = {value}\n"));
     } else {
       let prefix = if out.ends_with('\n') || out.is_empty() { "" } else { "\n" };
-      out.push_str(&format!("{prefix}[window]\nopacity = {value}\n"));
+      out.push_str(&format!("{prefix}{header}\n{key} = {value}\n"));
     }
   }
+  out
+}
+
+fn rio_config_with_sync(text: &str, alpha: f32) -> String {
+  let value = format!("{alpha:.2}");
+  let mut out = toml_table_value(text, "window", "opacity", &value);
+  // Rio 0.6's default native Vulkan backend renders translucent light themes
+  // as opaque white/washed out; the WebGPU backend keeps the alpha intact.
+  out = toml_table_value(&out, "renderer", "backend", "\"Webgpu\"");
   out
 }
 
@@ -249,7 +258,7 @@ pub fn sync_rio(palette: &Palette, opacity: f32) {
     rio_dir.join("themes").join(name)
   };
   write_if_changed(&theme_file, &rio_theme_toml(palette));
-  let updated = rio_config_with_opacity(&text, alpha_for(opacity));
+  let updated = rio_config_with_sync(&text, alpha_for(opacity));
   if updated != text {
     write_if_changed(&config_path, &updated);
   }
@@ -743,11 +752,17 @@ mod tests {
   #[test]
   fn rio_opacity_updates_in_place_and_keeps_comment() {
     let config = "[window]\nopacity = 0.7   # translucent\nblur = true\n";
-    let updated = rio_config_with_opacity(config, 0.6);
-    assert_eq!(
-      updated,
-      "[window]\nopacity = 0.60   # translucent\nblur = true\n"
-    );
+    let updated = rio_config_with_sync(config, 0.6);
+    assert!(updated.contains("[window]\nopacity = 0.60   # translucent\nblur = true\n"));
+    assert!(updated.contains("[renderer]\nbackend = \"Webgpu\"\n"));
+  }
+
+  #[test]
+  fn rio_renderer_backend_is_updated_without_duplicating_section() {
+    let config = "[window]\nopacity = 0.60\n\n[renderer]\nbackend = \"Vulkan\"\nuse-cpu = false\n";
+    let updated = rio_config_with_sync(config, 0.6);
+    assert!(updated.contains("[renderer]\nbackend = \"Webgpu\"\nuse-cpu = false\n"));
+    assert_eq!(updated.matches("[renderer]").count(), 1);
   }
 
   #[test]
