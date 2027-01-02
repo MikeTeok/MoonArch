@@ -30,8 +30,9 @@
     "rose": "#ebbcba",
     "subtle": "#908caa",
     "surface": "#1f1d2e",
+    "selectionText": "#201727",
     "text": "#e0def4",
-    "wmAccent": "#f6c177"
+    "wmAccent": "#c4a7e7"
   },
   "theme": {
     "accent": {
@@ -179,12 +180,16 @@
       "light": "lightText"
     },
     "primary": {
-      "dark": "foam",
-      "light": "lightFoam"
+      "dark": "wmAccent",
+      "light": "wmAccent"
     },
     "secondary": {
       "dark": "wmAccent",
       "light": "wmAccent"
+    },
+    "selectedListItemText": {
+      "dark": "selectionText",
+      "light": "selectionText"
     },
     "success": {
       "dark": "pine",
