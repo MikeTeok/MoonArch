@@ -1,32 +1,43 @@
 {
   "crabshell::launches": {
     "app.liten.Gram": 13,
-    "cajonera": 22,
-    "com.capturador.Capturador": 1,
-    "fcitx5-configtool": 1,
+    "aurora": 15,
+    "cajonera": 23,
+    "com.capturador.Capturador": 3,
+    "fcitx5-configtool": 2,
     "htop": 3,
-    "kbd-layout-viewer5": 1,
-    "rio": 6,
+    "kbd-layout-viewer5": 3,
+    "mpv": 1,
+    "org.fcitx.fcitx5-migrator": 1,
+    "qv4l2": 1,
+    "qvidcap": 1,
+    "rio": 8,
+    "rustdesk": 5,
+    "steam": 7,
+    "vkcube": 2,
+    "vkcubepp": 1,
     "wallpaper-picker": 2,
-    "zen": 51
+    "zen": 54
   },
   "warm-moon preferences": {
     "bar": {
+      "concave": true,
       "height": 33.0,
-      "horizontal_gap": 6.0,
+      "horizontal_gap": 0.0,
       "radius": 12.0,
       "reserve": true,
       "reserve_gap": 0.0,
       "shadow": true,
       "split": true,
-      "vertical_gap": 6.0
+      "vertical_gap": 0.0
     },
-    "cursor_size": 30.0,
+    "cursor_size": 27.0,
     "cursor_theme": "BreezeX-RosePineDawn-Linux",
     "dock": {
       "bounce_time": 300.0,
       "click_time": 300.0,
-      "edge_gap": 6.0,
+      "concave": true,
+      "edge_gap": 0.0,
       "fade_time": 250.0,
       "gap": 3.0,
       "glow_time": 300.0,
@@ -42,11 +53,14 @@
       "rio",
       "zen",
       "cajonera",
-      "app.liten.Gram"
+      "app.liten.Gram",
+      "aurora",
+      "rustdesk"
     ],
+    "notification_corner": "top_right",
     "opacity": 60.0,
     "palette": {
-      "accent": "#f6c177",
+      "accent": "#c4a7e7",
       "active": "#ea9a97",
       "base": "#232136",
       "border": "#56526e",
@@ -60,9 +74,10 @@
     },
     "pinned": [
       "rio",
-      "zen",
       "cajonera",
-      "app.liten.Gram"
+      "zen",
+      "app.liten.Gram",
+      "aurora"
     ]
   },
   "warm-moon wallpaper": "/home/miketeok/Pictures/pink-clouds.jpg"

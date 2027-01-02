@@ -250,6 +250,43 @@ pub fn hex_string(color: Color) -> String {
   format!("#{:02x}{:02x}{:02x}", color.r, color.g, color.b)
 }
 
+/// Which monitor corner notification popups grow out of.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", crate = "crabshell::serde")]
+pub enum NotificationCorner {
+  TopLeft,
+  #[default]
+  TopRight,
+  BottomLeft,
+  BottomRight,
+}
+
+impl NotificationCorner {
+  pub const ALL: [NotificationCorner; 4] = [
+    NotificationCorner::TopLeft,
+    NotificationCorner::TopRight,
+    NotificationCorner::BottomLeft,
+    NotificationCorner::BottomRight,
+  ];
+
+  pub fn label(self) -> &'static str {
+    match self {
+      NotificationCorner::TopLeft => "Top left",
+      NotificationCorner::TopRight => "Top right",
+      NotificationCorner::BottomLeft => "Bottom left",
+      NotificationCorner::BottomRight => "Bottom right",
+    }
+  }
+
+  pub fn is_right(self) -> bool {
+    matches!(self, NotificationCorner::TopRight | NotificationCorner::BottomRight)
+  }
+
+  pub fn is_bottom(self) -> bool {
+    matches!(self, NotificationCorner::BottomLeft | NotificationCorner::BottomRight)
+  }
+}
+
 /// Dock preferences, applied live.
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(default, crate = "crabshell::serde")]
@@ -505,6 +542,8 @@ pub struct Prefs {
   pub cursor_theme: String,
   /// Cursor size in logical pixels.
   pub cursor_size: f32,
+  /// Screen corner notification popups grow out of.
+  pub notification_corner: NotificationCorner,
 }
 
 impl Default for Prefs {
@@ -523,6 +562,7 @@ impl Default for Prefs {
       icon_theme: crate::icons::DEFAULT.to_owned(),
       cursor_theme: crate::cursor::DEFAULT_THEME.to_owned(),
       cursor_size: crate::cursor::DEFAULT_SIZE,
+      notification_corner: NotificationCorner::default(),
     }
   }
 }
@@ -537,6 +577,7 @@ struct Derived {
   icon_theme: Memo<String>,
   cursor_theme: Memo<String>,
   cursor_size: Memo<f32>,
+  notification_corner: Memo<NotificationCorner>,
 }
 
 thread_local! {
@@ -567,6 +608,7 @@ pub fn install(cx: &Cx) -> Signal<Prefs> {
     icon_theme: cx.memo(move || prefs.with(|p| p.icon_theme.clone())),
     cursor_theme: cx.memo(move || prefs.with(|p| p.cursor_theme.clone())),
     cursor_size: cx.memo(move || prefs.with(|p| p.cursor_size)),
+    notification_corner: cx.memo(move || prefs.with(|p| p.notification_corner)),
   };
   PREFS.with(|slot| *slot.borrow_mut() = Some(prefs));
   DERIVED.with(|slot| *slot.borrow_mut() = Some(derived));
@@ -630,6 +672,17 @@ pub fn cursor_size() -> f32 {
   DERIVED.with(|slot| slot.borrow().as_ref().expect("config::install").cursor_size.get())
 }
 
+pub fn notification_corner() -> NotificationCorner {
+  DERIVED.with(|slot| {
+    slot
+      .borrow()
+      .as_ref()
+      .expect("config::install")
+      .notification_corner
+      .get()
+  })
+}
+
 pub fn update(f: impl FnOnce(&mut Prefs)) {
   signal().update(f);
 }
@@ -676,6 +729,10 @@ pub fn set_cursor_size(size: f32) {
       .round()
       .clamp(crate::cursor::MIN_SIZE, crate::cursor::MAX_SIZE)
   });
+}
+
+pub fn set_notification_corner(corner: NotificationCorner) {
+  update(|p| p.notification_corner = corner);
 }
 
 pub fn pin(id: &str) {

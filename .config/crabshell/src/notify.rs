@@ -1,0 +1,347 @@
+//! Warm Moon notification popups. Cards grow out of a small circle in the
+//! chosen screen corner with a bounce, stack away from that corner, and
+//! collapse back into the circle when they close.
+
+use crate::config::{self, NotificationCorner};
+use crate::panels;
+use crate::theme::*;
+use crabshell::prelude::*;
+use std::time::Duration;
+
+const CARD_W: f32 = 360.0;
+const CARD_RADIUS: f32 = 18.0;
+const CARD_GAP: u32 = 10;
+/// Transparent room around the content stack so shadows and the bounce
+/// overshoot are not clipped by the layer surface.
+const PAD: u32 = 20;
+/// Diameter of the circle a popup starts and ends as.
+const DOT: f32 = 16.0;
+
+const PAD_X: u32 = 14;
+const PAD_Y: u32 = 13;
+const ICON_BOX: f32 = 34.0;
+const CLOSE_BOX: f32 = 22.0;
+const CONTENT_GAP: u32 = 10;
+const TEXT_W: f32 = CARD_W
+  - 2.0 * PAD_X as f32
+  - ICON_BOX
+  - CLOSE_BOX
+  - 3.0 * CONTENT_GAP as f32;
+
+const OPEN_MS: u32 = 460;
+const CLOSE_MS: u32 = 300;
+/// Slightly overshoots the final size before settling, so the card bounces
+/// as the small circle unfolds into it.
+const OPEN_TRANSITION: Transition = Transition::new(OPEN_MS)
+  .easing(Easing::Bezier(0.3, 1.38, 0.55, 1.0))
+  .delay(50);
+/// Reverses the bounce: a tiny bulge before collapsing back into the dot.
+const CLOSE_TRANSITION: Transition =
+  Transition::new(CLOSE_MS).easing(Easing::Bezier(0.4, -0.2, 0.7, 1.0));
+const MOVE_TRANSITION: Transition = Transition::new(240).easing(Easing::OutCubic);
+const EXIT_WAIT: Duration = Duration::from_millis((CLOSE_MS + 120) as u64);
+
+/// Starts the desktop notification server at shell startup so it owns
+/// `org.freedesktop.Notifications` even before the first toast arrives.
+pub fn setup(cx: &Cx) {
+  let _ = cx.notifications();
+}
+
+/// Sends a sample notification through the session bus for the Settings
+/// preview button.
+pub fn send_test(cx: &Cx) {
+  let command: Vec<String> = [
+    "gdbus",
+    "call",
+    "--session",
+    "--dest",
+    "org.freedesktop.Notifications",
+    "--object-path",
+    "/org/freedesktop/Notifications",
+    "--method",
+    "org.freedesktop.Notifications.Notify",
+    "--",
+    "Warm Moon",
+    "0",
+    "preferences-system-notifications-symbolic",
+    "Test notification",
+    "Notifications are working. Pick a corner in Settings and replay this preview any time.",
+    "@as []",
+    "@a{sv} {}",
+    "-1",
+  ]
+  .into_iter()
+  .map(str::to_owned)
+  .collect();
+  cx.exec_detached(command);
+}
+
+fn anchors(corner: NotificationCorner) -> Anchors {
+  match corner {
+    NotificationCorner::TopLeft => Edge::Top | Edge::Left,
+    NotificationCorner::TopRight => Edge::Top | Edge::Right,
+    NotificationCorner::BottomLeft => Edge::Bottom | Edge::Left,
+    NotificationCorner::BottomRight => Edge::Bottom | Edge::Right,
+  }
+}
+
+fn margins(corner: NotificationCorner) -> Margins {
+  let pad = PAD as i32;
+  match corner {
+    NotificationCorner::TopLeft => Margins::new((panels::top() - pad).max(0), 0, 0, 0),
+    NotificationCorner::TopRight => Margins::new((panels::top() - pad).max(0), 0, 0, 0),
+    NotificationCorner::BottomLeft => Margins::new(0, 0, (panels::bottom() - pad).max(0), 0),
+    NotificationCorner::BottomRight => Margins::new(0, 0, (panels::bottom() - pad).max(0), 0),
+  }
+}
+
+/// The notification toast layer for one output.
+pub fn toasts(cx: &Cx, output: &Output) -> PanelWindow {
+  let notes = cx.notifications();
+  let popups = notes.popups();
+  let visible_popups = popups;
+  let list_rect = cx.signal(Rect::default());
+
+  let list = Column::new()
+    .geometry(list_rect)
+    .gap(CARD_GAP)
+    .children_keyed(
+      move || {
+        let list = popups.get();
+        if config::notification_corner().is_bottom() {
+          // Bottom corners: newest goes nearest the screen corner, at the
+          // bottom, so existing cards slide up to make room.
+          let mut list = list;
+          list.reverse();
+          list
+        } else {
+          list
+        }
+      },
+      |notification: &Notification| notification.id,
+      toast,
+    )
+    .exit(EXIT_WAIT)
+    .displaced(MOVE_TRANSITION);
+
+  PanelWindow::new(output)
+    .anchors(move || anchors(config::notification_corner()))
+    .margins(move || margins(config::notification_corner()))
+    .layer(Layer::Overlay)
+    .exclusive_zone(-1)
+    .fit_content(true)
+    .keyboard_focus(KeyboardFocus::None)
+    .namespace("warm-moon-notification")
+    .visible(move || !visible_popups.with(Vec::is_empty))
+    .exit(EXIT_WAIT)
+    .mask(move || {
+      let r = list_rect.get();
+      (r.width > 0.0 && r.height > 0.0).then(|| {
+        Region::rect(
+          r.x.round() as i32,
+          r.y.round() as i32,
+          r.width.ceil() as u32,
+          r.height.ceil() as u32,
+        )
+      })
+    })
+    .child(
+      Column::new()
+        .style(Style::new().padding(PAD, PAD))
+        .child(list),
+    )
+}
+
+/// One notification card, anchored to the selected corner and animated from
+/// a dot to the full card and back.
+fn toast(cx: &Cx, notification: Memo<Notification>) -> Stack {
+  let id = notification.get_untracked().id;
+  let leaving = cx.leaving();
+  let progress = cx.animate_from(
+    0.0_f32,
+    move || if leaving.get() { 0.0 } else { 1.0 },
+    move || {
+      if leaving.get_untracked() {
+        CLOSE_TRANSITION
+      } else {
+        OPEN_TRANSITION
+      }
+    },
+  );
+  let content_alpha = move || {
+    let p = progress.get();
+    let a = ((p - 0.95) / 0.05).clamp(0.0, 1.0);
+    a * a * (3.0 - 2.0 * a)
+  };
+
+  let slot_rect: Signal<Rect> = cx.signal(Rect::default());
+  let background = Stack::new().style(move || {
+    let r = slot_rect.get();
+    let sw = if r.width > 0.0 { r.width } else { CARD_W };
+    let sh = if r.height > 0.0 { r.height } else { 64.0 };
+    let p = progress.get();
+    let grow = p.clamp(0.0, 1.08);
+    let shape = p.clamp(0.0, 1.0);
+    let w = (DOT + (sw - DOT) * grow).max(DOT);
+    let h = (DOT + (sh - DOT) * grow).max(DOT);
+    let radius = (DOT / 2.0 + (CARD_RADIUS - DOT / 2.0) * shape)
+      .min(w.min(h) / 2.0)
+      .max(0.0);
+    let corner = config::notification_corner();
+    let left = if corner.is_right() { sw - w } else { 0.0 };
+    let top = if corner.is_bottom() { sh - h } else { 0.0 };
+    Style::new()
+      .left(left as f32)
+      .top(top as f32)
+      .width(w as f32)
+      .height(h as f32)
+      .radius(radius as f32)
+      .background(shell_bg())
+      .border(1.0, bar_border())
+      .shadow(SHADOW)
+  });
+
+  let hovered = cx.signal(false);
+  let hold = cx.notifications();
+  cx.effect(move || hold.hold_popup(id, hovered.get()));
+
+  let icon_cx = cx.clone();
+  let has_app = move || notification.with(|n| !n.app_name.is_empty());
+  let has_body = move || notification.with(|n| !n.body.trim().is_empty());
+  let has_actions = move || {
+    notification.with(|n| n.actions.iter().any(|(key, _)| key != "default"))
+  };
+  let app_icon_source = move || {
+    notification.with(|n| {
+      if let Some(image) = &n.image {
+        return image.clone();
+      }
+      if let Some(parsed) = IconSource::parse(&n.app_icon) {
+        return parsed;
+      }
+      if !n.desktop_entry.is_empty() {
+        return app_icon(&icon_cx, &n.desktop_entry, 22);
+      }
+      IconSource::Name("preferences-system-notifications-symbolic".into())
+    })
+  };
+  let actions = Row::new()
+    .gap(6)
+    .style(Style::new().padding_top(6))
+    .visible(has_actions)
+    .children_keyed(
+      move || {
+        notification.with(|n| {
+          n.actions
+            .iter()
+            .filter(|(key, _)| key != "default")
+            .cloned()
+            .collect::<Vec<_>>()
+        })
+      },
+      |(key, _): &(String, String)| key.clone(),
+      move |_, action: Memo<(String, String)>| {
+        Button::new(
+          Text::new(move || action.get().1)
+            .style(move || Style::new().font(medium(11.5)).color(text())),
+        )
+        .style(move || {
+          Style::new()
+            .padding(4, 10)
+            .radius(8.0)
+            .background(overlay().with_alpha(0.9))
+            .border(1.0, border().with_alpha(0.3))
+            .transition(FADE)
+        })
+        .hover_style(move || Style::new().background(accent().with_alpha(0.22)))
+        .on_click(move |cx| cx.notifications().invoke(id, &action.get_untracked().0))
+      },
+    );
+
+  let content = Row::new()
+    .align(Align::Start)
+    .gap(CONTENT_GAP)
+    .style(move || Style::new().width(CARD_W - 2.0 * PAD_X as f32))
+    .child(
+      Row::new()
+        .align(Align::Center)
+        .justify(Justify::Center)
+        .style(move || {
+          Style::new()
+            .width(ICON_BOX)
+            .height(ICON_BOX)
+            .radius(10.0)
+            .background(overlay().with_alpha(0.65))
+            .border(1.0, border().with_alpha(0.2))
+        })
+        .child(
+          Icon::new(app_icon_source)
+            .fallback("preferences-system-notifications-symbolic")
+            .size(22),
+        ),
+    )
+    .child(
+      Column::new()
+        .gap(2)
+        .style(move || Style::new().width(TEXT_W))
+        .child(
+          Text::new(move || notification.get().app_name.to_uppercase())
+            .elide(Elide::End)
+            .visible(has_app)
+            .style(move || Style::new().font(medium(10.0)).color(muted())),
+        )
+        .child(
+          Text::new(move || notification.get().summary)
+            .max_lines(2)
+            .elide(Elide::End)
+            .style(move || Style::new().font(medium(13.5)).color(text())),
+        )
+        .child(
+          Text::new(move || notification.get().body)
+            .max_lines(4)
+            .elide(Elide::End)
+            .visible(has_body)
+            .style(move || Style::new().font(sans(12.2)).color(muted())),
+        )
+        .child(actions),
+    )
+    .child(
+      Button::new(icon("window-close-symbolic", 12, move || Some(muted())))
+        .accessible_name("Dismiss notification")
+        .style(move || {
+          Style::new()
+            .width(CLOSE_BOX)
+            .height(CLOSE_BOX)
+            .radius(11.0)
+            .background(CLEAR)
+            .transition(FADE)
+        })
+        .hover_style(move || Style::new().background(highlight_med()))
+        .on_click(move |cx| cx.notifications().dismiss(id)),
+    );
+
+  let button = Button::new(content)
+    .accessible_name(move || notification.get().summary.clone())
+    .cursor(CursorShape::Pointer)
+    .hovered(hovered)
+    .style(move || {
+      Style::new()
+        .width(CARD_W)
+        .padding(PAD_Y, PAD_X)
+        .opacity(content_alpha())
+    })
+    .on_click(move |cx| {
+      let current = notification.get_untracked();
+      let notes = cx.notifications();
+      if let Some((key, _)) = current.actions.iter().find(|(key, _)| key == "default") {
+        notes.invoke(current.id, key);
+      } else {
+        notes.dismiss(current.id);
+      }
+    });
+
+  Stack::new()
+    .geometry(slot_rect)
+    .child(background)
+    .child(button)
+}

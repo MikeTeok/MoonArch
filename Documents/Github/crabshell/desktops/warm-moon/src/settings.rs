@@ -3,7 +3,9 @@
 //! footer with Restart Dock and Close. Every change applies live and is
 //! saved in `~/.local/state/warm-moon/state.json`.
 
-use crate::config::{self, BarPrefs, BarPreset, DockPreset, PaletteKey, ThemePreset};
+use crate::config::{
+  self, BarPrefs, BarPreset, DockPreset, NotificationCorner, PaletteKey, ThemePreset,
+};
 use crate::panels;
 use crate::state::{self, Panel, DEFAULT_WALL};
 use crate::theme::*;
@@ -36,11 +38,12 @@ const NAV: [(&str, &[(&str, &str)]); 3] = [
       ("Icons", "view-grid-symbolic"),
       ("Cursor", "input-mouse-symbolic"),
       ("Wallpaper", "preferences-desktop-wallpaper-symbolic"),
+      ("Notifications", "preferences-system-notifications-symbolic"),
     ],
   ),
 ];
 
-const PAGE_TITLES: [(&str, &str); 8] = [
+const PAGE_TITLES: [(&str, &str); 9] = [
   ("Applications", "Choose which applications are pinned to the dock"),
   ("Appearance", "Dock size, spacing and corners"),
   ("Animation", "Interaction, motion and auto-hide timings"),
@@ -49,6 +52,7 @@ const PAGE_TITLES: [(&str, &str); 8] = [
   ("Icons", "Choose the icon theme used by Warm Moon and desktop apps"),
   ("Cursor", "Choose the pointer cursor theme and size"),
   ("Wallpaper", "Choose a wallpaper for every monitor, lock and login screen"),
+  ("Notifications", "Popup corner, bounce animation and preview"),
 ];
 
 fn page_index(section: usize, item: usize) -> usize {
@@ -74,11 +78,11 @@ pub fn panel(cx: &Cx, output: &Output, open: Signal<bool>) -> PanelWindow {
         .gap(2)
         .style(move || Style::new().width(CONTENT_W).height(48.0))
         .child(
-          Text::new(move || PAGE_TITLES[tab.get().min(7)].0.to_owned())
+          Text::new(move || PAGE_TITLES[tab.get().min(8)].0.to_owned())
             .style(move || Style::new().font(medium(19.0)).color(text())),
         )
         .child(
-          Text::new(move || PAGE_TITLES[tab.get().min(7)].1.to_owned())
+          Text::new(move || PAGE_TITLES[tab.get().min(8)].1.to_owned())
             .elide(Elide::End)
             .style(move || Style::new().font(sans(12.0)).color(muted())),
         ),
@@ -87,7 +91,7 @@ pub fn panel(cx: &Cx, output: &Output, open: Signal<bool>) -> PanelWindow {
       Stack::new()
         .style(move || Style::new().width(CONTENT_W).height(SCROLL_H))
         .children_keyed(
-          move || vec![tab.get().min(7)],
+          move || vec![tab.get().min(8)],
           |t: &usize| *t,
           move |cx, t: Memo<usize>| {
             let index = t.get();
@@ -539,7 +543,8 @@ fn build_page(cx: &Cx, index: usize) -> Column {
     4 => theme_page(cx),
     5 => icons_page(cx),
     6 => cursor_page(cx),
-    _ => wallpaper_page(cx),
+    7 => wallpaper_page(cx),
+    _ => notifications_page(cx),
   }
 }
 
@@ -1586,6 +1591,124 @@ fn cursor_page(cx: &Cx) -> Column {
       note("Newly launched apps use the new cursor immediately; already-open apps may need reopening.")
         .max_lines(2),
     )
+}
+
+// ------------------------------------------------------------ Notifications page
+
+fn corner_button(corner: NotificationCorner) -> Button {
+  let selected = move || config::notification_corner() == corner;
+  let right = corner.is_right();
+  let bottom = corner.is_bottom();
+  Button::new(
+    Row::new()
+      .align(Align::Center)
+      .gap(8)
+      .child(
+        Stack::new()
+          .style(move || {
+            Style::new()
+              .width(36.0)
+              .height(22.0)
+              .radius(6.0)
+              .background(if selected() {
+                accent().with_alpha(0.18)
+              } else {
+                overlay().with_alpha(0.5)
+              })
+              .border(
+                1.0,
+                if selected() {
+                  accent().with_alpha(0.55)
+                } else {
+                  border().with_alpha(0.35)
+                },
+              )
+              .transition(FADE)
+          })
+          .child(Stack::new().style(move || {
+            let mut dot = Style::new()
+              .width(6.0)
+              .height(6.0)
+              .radius(3.0)
+              .background(if selected() { accent() } else { muted() });
+            if right {
+              dot = dot.right(4.0);
+            } else {
+              dot = dot.left(4.0);
+            }
+            if bottom {
+              dot = dot.bottom(3.0);
+            } else {
+              dot = dot.top(3.0);
+            }
+            dot
+          })),
+      )
+      .child(Text::new(corner.label()).style(move || {
+        Style::new()
+          .font(if selected() { medium(12.0) } else { sans(12.0) })
+          .color(if selected() { text() } else { muted() })
+      })),
+  )
+  .accessible_name(corner.label())
+  .style(move || {
+    Style::new()
+      .width(130.0)
+      .height(40.0)
+      .padding(0, 8)
+      .radius(10.0)
+      .background(if selected() {
+        accent().with_alpha(0.14)
+      } else {
+        overlay().with_alpha(0.25)
+      })
+      .border(
+        1.0,
+        if selected() {
+          accent().with_alpha(0.45)
+        } else {
+          border().with_alpha(0.25)
+        },
+      )
+      .transition(FADE)
+  })
+  .hover_style(move || Style::new().background(hover().with_alpha(0.6)))
+  .on_click(move |_| config::set_notification_corner(corner))
+}
+
+fn notifications_page(cx: &Cx) -> Column {
+  let _ = cx;
+  let top = Row::new()
+    .gap(8)
+    .child(corner_button(NotificationCorner::TopLeft))
+    .child(corner_button(NotificationCorner::TopRight));
+  let bottom = Row::new()
+    .gap(8)
+    .child(corner_button(NotificationCorner::BottomLeft))
+    .child(corner_button(NotificationCorner::BottomRight));
+  let picker = Column::new().gap(8).child(top).child(bottom);
+  let corner_row = setting_row(
+    "Popup corner",
+    "Where notification popups appear on every monitor",
+    picker,
+  );
+  let test_row = setting_row(
+    "Test notification",
+    "Send a sample popup to preview the corner and bounce animation",
+    accent_button(
+      "Test notification",
+      "preferences-system-notifications-symbolic",
+      crate::notify::send_test,
+    ),
+  );
+  Column::new()
+    .gap(10)
+    .style(move || Style::new().width(ROW_W))
+    .child(section("POPUP CORNER", vec![corner_row]))
+    .child(section("PREVIEW", vec![test_row]))
+    .child(note(
+      "Cards grow from a small circle in the chosen corner with a bounce and collapse back on close.",
+    ))
 }
 
 // ------------------------------------------------------------- Wallpaper page

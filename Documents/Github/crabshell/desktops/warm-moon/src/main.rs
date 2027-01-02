@@ -16,6 +16,7 @@ mod launcher;
 mod lock;
 mod menus;
 mod music;
+mod notify;
 mod osd;
 mod panels;
 
@@ -145,6 +146,7 @@ fn main() {
     // Start recording clipboard history at shell startup, capped at 10
     // entries, so the history panel has entries copied before it is opened.
     clipboard::setup(cx);
+    notify::setup(cx);
 
     cx.per_output(move |cx, output| {
       vec![
@@ -153,6 +155,7 @@ fn main() {
           .window(cx, output),
         bar::bar(cx, output),
         dock::dock(cx, output),
+        notify::toasts(cx, output),
       ]
     });
 

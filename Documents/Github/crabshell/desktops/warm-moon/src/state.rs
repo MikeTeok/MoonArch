@@ -130,7 +130,7 @@ pub fn toggle_control(cx: &Cx, tab: ControlTab) {
 }
 
 /// Opens the Settings panel on `tab` (0 Apps, 1 Appearance, 2 Animation,
-/// 3 Bar, 4 Theme, 5 Icons, 6 Cursor, 7 Wallpaper).
+/// 3 Bar, 4 Theme, 5 Icons, 6 Cursor, 7 Wallpaper, 8 Notifications).
 pub fn open_settings(cx: &Cx, tab: usize) {
   let sh = shell(cx);
   sh.settings_tab.set(tab);
