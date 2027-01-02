@@ -6,6 +6,7 @@ use crate::config::{self, NotificationCorner};
 use crate::panels;
 use crate::theme::*;
 use crabshell::prelude::*;
+use std::collections::BTreeMap;
 use std::time::Duration;
 
 const CARD_W: f32 = 360.0;
@@ -95,15 +96,63 @@ fn margins(corner: NotificationCorner) -> Margins {
   }
 }
 
+#[derive(Clone, Copy, PartialEq)]
+struct CardShape {
+  rect: Rect,
+  radius: f32,
+}
+
+fn card_shape(slot: Rect, p: f32, corner: NotificationCorner) -> CardShape {
+  let sw = if slot.width > 0.0 { slot.width } else { CARD_W };
+  let sh = if slot.height > 0.0 { slot.height } else { 64.0 };
+  let grow = p.clamp(0.0, 1.08);
+  let shape = p.clamp(0.0, 1.0);
+  let w = (DOT + (sw - DOT) * grow).max(DOT);
+  let h = (DOT + (sh - DOT) * grow).max(DOT);
+  let radius = (DOT / 2.0 + (CARD_RADIUS - DOT / 2.0) * shape)
+    .min(w.min(h) / 2.0)
+    .max(0.0);
+  let left = if corner.is_right() { sw - w } else { 0.0 };
+  let top = if corner.is_bottom() { sh - h } else { 0.0 };
+  CardShape {
+    rect: Rect::new(slot.x + left, slot.y + top, w, h),
+    radius,
+  }
+}
+
+fn region_for(shape: CardShape) -> Region {
+  Region::rect(
+    shape.rect.x.round() as i32,
+    shape.rect.y.round() as i32,
+    shape.rect.width.ceil().max(1.0) as u32,
+    shape.rect.height.ceil().max(1.0) as u32,
+  )
+  .radius(shape.radius)
+}
+
+fn cards_region(cards: Signal<BTreeMap<u32, Region>>) -> impl Fn() -> Option<Region> + 'static {
+  move || {
+    let regions: Vec<Region> = cards.with(|map| map.values().cloned().collect());
+    let mut out: Option<Region> = None;
+    for region in regions {
+      out = Some(match out {
+        Some(previous) => previous.union(region),
+        None => region,
+      });
+    }
+    Some(out.unwrap_or_else(Region::empty))
+  }
+}
+
 /// The notification toast layer for one output.
 pub fn toasts(cx: &Cx, output: &Output) -> PanelWindow {
   let notes = cx.notifications();
   let popups = notes.popups();
   let visible_popups = popups;
-  let list_rect = cx.signal(Rect::default());
+  let card_regions: Signal<BTreeMap<u32, Region>> = cx.signal(BTreeMap::new());
+  let list_regions = card_regions;
 
   let list = Column::new()
-    .geometry(list_rect)
     .gap(CARD_GAP)
     .children_keyed(
       move || {
@@ -119,7 +168,7 @@ pub fn toasts(cx: &Cx, output: &Output) -> PanelWindow {
         }
       },
       |notification: &Notification| notification.id,
-      toast,
+      move |cx, notification| toast(cx, notification, list_regions),
     )
     .exit(EXIT_WAIT)
     .displaced(MOVE_TRANSITION);
@@ -134,17 +183,8 @@ pub fn toasts(cx: &Cx, output: &Output) -> PanelWindow {
     .namespace("warm-moon-notification")
     .visible(move || !visible_popups.with(Vec::is_empty))
     .exit(EXIT_WAIT)
-    .mask(move || {
-      let r = list_rect.get();
-      (r.width > 0.0 && r.height > 0.0).then(|| {
-        Region::rect(
-          r.x.round() as i32,
-          r.y.round() as i32,
-          r.width.ceil() as u32,
-          r.height.ceil() as u32,
-        )
-      })
-    })
+    .blur(cards_region(card_regions))
+    .mask(cards_region(card_regions))
     .child(
       Column::new()
         .style(Style::new().padding(PAD, PAD))
@@ -154,7 +194,11 @@ pub fn toasts(cx: &Cx, output: &Output) -> PanelWindow {
 
 /// One notification card, anchored to the selected corner and animated from
 /// a dot to the full card and back.
-fn toast(cx: &Cx, notification: Memo<Notification>) -> Stack {
+fn toast(
+  cx: &Cx,
+  notification: Memo<Notification>,
+  card_regions: Signal<BTreeMap<u32, Region>>,
+) -> Stack {
   let id = notification.get_untracked().id;
   let leaving = cx.leaving();
   let progress = cx.animate_from(
@@ -175,27 +219,39 @@ fn toast(cx: &Cx, notification: Memo<Notification>) -> Stack {
   };
 
   let slot_rect: Signal<Rect> = cx.signal(Rect::default());
-  let background = Stack::new().style(move || {
-    let r = slot_rect.get();
-    let sw = if r.width > 0.0 { r.width } else { CARD_W };
-    let sh = if r.height > 0.0 { r.height } else { 64.0 };
+  cx.effect(move || {
+    let slot = slot_rect.get();
     let p = progress.get();
-    let grow = p.clamp(0.0, 1.08);
-    let shape = p.clamp(0.0, 1.0);
-    let w = (DOT + (sw - DOT) * grow).max(DOT);
-    let h = (DOT + (sh - DOT) * grow).max(DOT);
-    let radius = (DOT / 2.0 + (CARD_RADIUS - DOT / 2.0) * shape)
-      .min(w.min(h) / 2.0)
-      .max(0.0);
+    let region = (slot.width > 0.0 && slot.height > 0.0 && p > 0.001).then(|| {
+      region_for(card_shape(slot, p, config::notification_corner()))
+    });
+    let changed = card_regions.try_with(|map| map.get(&id) != region.as_ref());
+    if changed == Some(true) {
+      let _ = card_regions.try_update(|map| match region {
+        Some(region) => {
+          map.insert(id, region);
+        }
+        None => {
+          map.remove(&id);
+        }
+      });
+    }
+  });
+  let background = Stack::new().style(move || {
+    let slot = slot_rect.get();
+    let p = progress.get();
     let corner = config::notification_corner();
-    let left = if corner.is_right() { sw - w } else { 0.0 };
-    let top = if corner.is_bottom() { sh - h } else { 0.0 };
+    let shape = card_shape(slot, p, corner);
+    let sw = if slot.width > 0.0 { slot.width } else { CARD_W };
+    let sh = if slot.height > 0.0 { slot.height } else { 64.0 };
+    let left = if corner.is_right() { sw - shape.rect.width } else { 0.0 };
+    let top = if corner.is_bottom() { sh - shape.rect.height } else { 0.0 };
     Style::new()
       .left(left as f32)
       .top(top as f32)
-      .width(w as f32)
-      .height(h as f32)
-      .radius(radius as f32)
+      .width(shape.rect.width)
+      .height(shape.rect.height)
+      .radius(shape.radius)
       .background(shell_bg())
       .border(1.0, bar_border())
       .shadow(SHADOW)
